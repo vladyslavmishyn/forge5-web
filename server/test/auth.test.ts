@@ -108,14 +108,14 @@ describe('registration + session cookie', () => {
 
   test('accepts personal and international domains even with a stale allowlist', async () => {
     const app = await fresh({ ALLOWED_EMAIL_DOMAINS: '.edu' });
-    for (const email of ['ada+test@gmail.com', 'a@lab.example.co.uk', "o'neil@example.org"]) {
+    for (const email of ['δοκιμή@example.org', '"two words"@example.net', 'ada+test@gmail.com', 'a@lab.example.co.uk', "o'neil@example.org"]) {
       const r = await app.client().post('/api/register', validRegistration({ email, college: 'Other institution' }));
       assert.equal(r.status, 201);
       assert.equal(app.mails.at(-1)?.to, email);
     }
     const idn = await app.client().post('/api/register', validRegistration({ email: 'Ada@bücher.example' }));
     assert.equal(idn.json.user.email, 'ada@xn--bcher-kva.example');
-    for (const email of ['a@valid.com/path', 'a,b@test.com', 'a..b@test.com', 'a@-bad.org', 'a@bad..org', 'a@local']) {
+    for (const email of ['a<b@test.org', 'a@valid.com/path', 'a,b@test.com', 'a..b@test.com', 'a@-bad.org', 'a@bad..org', 'a@local']) {
       assert.equal((await app.client().post('/api/register', validRegistration({ email }))).status, 400);
     }
   });

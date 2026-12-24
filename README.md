@@ -100,3 +100,14 @@ Put it behind HTTPS (cookies are `Secure` in production). Migrations run on boot
   emails, diet, skills, majors, verification status or votes.
 - Rate limits per IP on the API, registration, sign-in links (also per email), link redemption and admin login.
 - Logs never contain request bodies, cookies, tokens or email addresses (the dev-only console mailer excepted).
+
+## Registration release checks
+
+The event runs February 20, 2027 from 9 a.m. to 6 p.m. Eastern. Solo registrations and recruitment are open. Two confirmed members are required to order equipment, appear on the ballot and rank in results. Return equipment before dropping below two. The team action limit is 30 requests per confirmed account per minute. In-memory limits assume a single Node instance.
+
+With SMTP configured, the running API checks every minute for verified attendees during the 24 hours before the event. Each pass claims up to 20 reminders. Failed attempts retry after ten minutes. A crash after SMTP acceptance but before PostgreSQL records delivery can cause a duplicate. Verify SMTPUTF8 support for international mailboxes.
+
+1. Use an isolated database whose name ends in `_test`. Set both `DATABASE_URL` and `TEST_DATABASE_URL` to it. The test suite truncates data. Run `npm ci`, `npm run migrate`, `npm run typecheck`, `npm run build` and `npm test`. The SMTP test runs on loopback only.
+2. Run [the restore drill](docs/backup-restore.md). Separately verify managed backup retention, recover a recent snapshot into an isolated database and compare registration and membership counts. Keep workers disconnected from restored data.
+3. Before public registration, test the approved staging build over HTTPS with its own database, SMTP credentials, verified sender and authorized inboxes. Register with a personal address. Check the received confirmation, correct host and date, protected-action rejection before verification, successful redemption and rejected replay. Recover from another browser and check that the first session ends.
+4. In an isolated staging test with only approved synthetic users, invoke `sendReminders` with an injected time inside the window. Confirm inbox delivery for verified users only and no repeat on a second run. Record timestamps and outcomes without tokens, addresses or credentials. Confirm the service can stay awake throughout the delivery window.

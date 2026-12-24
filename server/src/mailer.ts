@@ -25,13 +25,13 @@ export function createMailer(config: Pick<Config, 'smtpUrl' | 'mailFrom' | 'isPr
   if (config.smtpUrl) {
     const url = new URL(config.smtpUrl);
     if (config.isProduction) {
-      url.searchParams.set("requireTLS", "true");
-      url.searchParams.set("ignoreTLS", "false");
+      url.searchParams.set('requireTLS', 'true');
+      url.searchParams.set('ignoreTLS', 'false');
     }
     const transport = nodemailer.createTransport(url.href);
     return {
       async send(mail) {
-        await transport.sendMail({ from: config.mailFrom, to: mail.to, subject: mail.subject, text: mail.text });
+        await transport.sendMail({ from: config.mailFrom, to: { name: '', address: mail.to }, subject: mail.subject, text: mail.text });
       },
     };
   }

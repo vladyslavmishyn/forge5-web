@@ -80,17 +80,17 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   if (!adminPassword) {
     adminPassword = null;
     warnings.push('ADMIN_PASSWORD is not set — admin sign-in is disabled.');
-  } else if (adminPassword.length < 16) {
-    if (isProduction) throw new ConfigError('ADMIN_PASSWORD must be at least 16 characters in production.');
+  } else if (adminPassword.length < 16 || adminPassword === 'change-me-to-a-long-random-string') {
+    if (isProduction) throw new ConfigError('ADMIN_PASSWORD must be at least 16 characters in production and cannot be the sample password.');
     adminPassword = null;
-    warnings.push('ADMIN_PASSWORD is shorter than 16 characters — admin sign-in is disabled.');
+    warnings.push('ADMIN_PASSWORD is too short or uses the sample value — admin sign-in is disabled.');
   }
 
   const smtpUrl = e.SMTP_URL?.trim() || null;
   if (isProduction && (!smtpUrl || !e.MAIL_FROM?.trim())) {
     throw new ConfigError('Production requires SMTP_URL and MAIL_FROM.');
   }
-  if (smtpUrl && !z.url({ protocol: /^smtps?$/ }).safeParse(smtpUrl).success) {
+  if (smtpUrl && (!z.url({ protocol: /^smtps?$/ }).safeParse(smtpUrl).success || !new URL(smtpUrl).hostname)) {
     throw new ConfigError('SMTP_URL must be an SMTP or SMTPS URL.');
   }
   if (!smtpUrl) warnings.push('Development email links will be printed to the console.');

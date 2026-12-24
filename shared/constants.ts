@@ -46,18 +46,28 @@ export function projectCode(id: number): string {
   return 'P-' + String(id).padStart(2, '0');
 }
 
-// One dot-atom mailbox only. Reject address lists, display names and invalid DNS labels.
-export const EMAIL_RE = /^(?=.{1,64}@)[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
+// Accept a single mailbox, including quoted local parts and international domains.
+// The SMTP envelope must contain one recipient even when the local part contains punctuation.
+const atom = /^[a-z0-9!#$%&'*+/=?^_`{|}~\p{L}\p{M}\p{N}\p{S}-]+$/iu;
+const quoted = /^"(?:[^"\\]|\\[ -~])*"$/u;
+const dnsName = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
+const encoder = new TextEncoder();
 
-// Convert international domains to DNS form before validation and account lookup.
-// Restrict URL input to domain characters so paths, credentials and ports cannot be dropped.
 export function normalizeEmail(value: string): string | null {
-  const parts = value.trim().split('@');
-  const [local, domain] = parts;
-  if (parts.length !== 2 || !local || !domain || !/^[\p{L}\p{M}\p{N}.-]+$/u.test(domain)) return null;
+  if (/[\p{C}\p{Zl}\p{Zp}]/u.test(value)) return null;
+  const raw = value.trim();
+  const at = raw.lastIndexOf('@');
+  if (at <= 0) return null;
+  const local = raw.slice(0, at).toLowerCase();
+  const domain = raw.slice(at + 1);
+  if (encoder.encode(local).length > 64) return null;
+  if (!quoted.test(local) && (/[<>]/.test(local) || !local.split('.').every((part) => atom.test(part)))) return null;
+  // Restrict URL input to domain characters so paths, credentials and ports cannot be dropped.
+  if (!/^[\p{L}\p{M}\p{N}.-]+$/u.test(domain)) return null;
   try {
-    const address = local + '@' + new URL('https://' + domain).hostname;
-    return address.length <= 254 && EMAIL_RE.test(address) ? address.toLowerCase() : null;
+    const host = new URL('https://' + domain).hostname;
+    const address = local + '@' + host;
+    return dnsName.test(host) && encoder.encode(address).length <= 254 ? address : null;
   } catch {
     return null;
   }

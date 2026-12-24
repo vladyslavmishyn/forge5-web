@@ -1,6 +1,6 @@
 import type { Pool } from './db.js';
 import type { Mailer } from './mailer.js';
-import { EMAIL_RE } from '../../shared/constants.js';
+import { normalizeEmail } from '../../shared/constants.js';
 
 const event = new Date('2027-02-20T09:00:00-05:00');
 const eventDate = event.toLocaleDateString('en-US', { timeZone: 'America/New_York', dateStyle: 'long' });
@@ -29,7 +29,7 @@ export async function sendReminders(pool: Pool, mailer: Mailer, appUrl: string, 
     [event, now],
   );
   for (const { id, email } of claimed.rows) {
-    if (!EMAIL_RE.test(email)) continue;
+    if (normalizeEmail(email) !== email) continue;
     try {
       await mailer.send({
         kind: 'reminder', to: email, link: appUrl,
