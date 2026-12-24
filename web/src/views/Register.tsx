@@ -22,7 +22,6 @@ export function Register({ on, phase, me, onRegistered, onSignOut, goProjects }:
   const [diet, setDiet] = useState('');
   const [ai, setAi] = useState(false);
   const [waiver, setWaiver] = useState(false);
-  const [solo, setSolo] = useState(false);
   const [skills, setSkills] = useState<Record<string, boolean>>({});
   const [errs, setErrs] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
@@ -42,7 +41,6 @@ export function Register({ on, phase, me, onRegistered, onSignOut, goProjects }:
     setDiet('');
     setAi(false);
     setWaiver(false);
-    setSolo(false);
     setSkills({});
     setErrs({});
   }
@@ -56,7 +54,7 @@ export function Register({ on, phase, me, onRegistered, onSignOut, goProjects }:
     };
     setErrs(e);
     if (e.name || e.email || e.college) {
-      flash('Name, a valid college email, and an institution are required.', true);
+      flash('Name, a valid email address, and an institution are required.', true);
       return;
     }
     if (!ai || !waiver) {
@@ -74,7 +72,6 @@ export function Register({ on, phase, me, onRegistered, onSignOut, goProjects }:
         diet: diet.trim(),
         aiPolicy: true,
         waiver: true,
-        wantsTeam: solo,
       });
       resetForm();
       setJustRegistered(true);
@@ -121,9 +118,9 @@ export function Register({ on, phase, me, onRegistered, onSignOut, goProjects }:
       (justRegistered
         ? `A confirmation and the full rules are on their way to ${user.email}`
         : `Signed in as ${user.email}`) +
-      (user.wantsTeam ? '. You are listed as looking for a team.' : '.');
+      '.';
     if (needsVerify) {
-      doneTxt += ' Click the link in the confirmation email before voting opens.';
+      doneTxt += ' Check your inbox and confirm your email to access teams, equipment, and voting.';
     }
   }
 
@@ -156,8 +153,8 @@ export function Register({ on, phase, me, onRegistered, onSignOut, goProjects }:
                 className={errs.name ? 'err' : undefined} value={name} onChange={(e) => setName(e.target.value)} />
             </div>
             <div className="field">
-              <label className="lb" htmlFor="f-email">College email</label>
-              <input type="email" id="f-email" placeholder="you@kenyon.edu" maxLength={254} autoComplete="email"
+              <label className="lb" htmlFor="f-email">Email</label>
+              <input type="email" id="f-email" placeholder="you@example.com" maxLength={254} autoComplete="email"
                 className={errs.email ? 'err' : undefined} value={email} onChange={(e) => setEmail(e.target.value)} />
             </div>
           </div>
@@ -167,7 +164,7 @@ export function Register({ on, phase, me, onRegistered, onSignOut, goProjects }:
               <select id="f-college" className={errs.college ? 'err' : undefined} value={college}
                 onChange={(e) => setCollege(e.target.value)}>
                 <option value="">Select…</option>
-                {INSTITUTIONS.map((i) => <option key={i}>{i}</option>)}
+                {INSTITUTIONS.map((i) => <option key={i} value={i}>{i === 'Other Ohio institution' ? 'Other institution' : i}</option>)}
               </select>
             </div>
             <div className="field">
@@ -200,10 +197,6 @@ export function Register({ on, phase, me, onRegistered, onSignOut, goProjects }:
             <input type="checkbox" id="f-waiver" checked={waiver} onChange={(e) => setWaiver(e.target.checked)} />
             <span><b>Waiver &amp; photo release</b>I accept the event waiver and agree to photographs during the closing session.</span>
           </label>
-          <label className="check">
-            <input type="checkbox" id="f-solo" checked={solo} onChange={(e) => setSolo(e.target.checked)} />
-            <span><b>Place me on a team</b>Optional — surface me to teams that are still looking for members.</span>
-          </label>
           <div style={{ display: 'flex', gap: '11px', flexWrap: 'wrap', marginTop: '6px' }}>
             <button type="button" className="btn p" id="btnReg" onClick={register}>
               Submit registration
@@ -218,7 +211,7 @@ export function Register({ on, phase, me, onRegistered, onSignOut, goProjects }:
             <h3 style={{ fontSize: '24px', textTransform: 'uppercase', marginBottom: '7px' }}>You're in.</h3>
             <p style={{ fontSize: '14.5px', fontWeight: 600, marginBottom: '14px' }} id="regDoneTxt">{doneTxt}</p>
             <div style={{ display: 'flex', gap: '11px', flexWrap: 'wrap' }}>
-              <button type="button" className="btn p" onClick={goProjects}>Find a team →</button>
+              {!needsVerify && <button type="button" className="btn p" onClick={goProjects}>Find a team →</button>}
               <button type="button" className="btn w" id="btnReset" onClick={registerSomeoneElse}>Register someone else</button>
             </div>
           </div>
@@ -228,12 +221,13 @@ export function Register({ on, phase, me, onRegistered, onSignOut, goProjects }:
       {(!user || needsVerify) && (
         <div className="card" style={{ marginTop: '20px', background: '#FBFAFF' }}>
           <h3 style={{ fontSize: '17px', textTransform: 'uppercase', marginBottom: '10px' }}>
-            {user ? 'Need a new confirmation link?' : 'Already registered?'}
+            {user ? 'Confirm your email or get a new link' : 'Already registered?'}
           </h3>
+          {user && needsVerify && <p style={{ fontSize: '13px', fontWeight: 600, marginBottom: '12px' }}>Enter the same email you registered with. We’ll send a fresh confirmation link.</p>}
           <div style={{ display: 'flex', gap: '11px', flexWrap: 'wrap', alignItems: 'center' }}>
             <div style={{ flex: 1, minWidth: '220px' }}>
-              <label className="lb" htmlFor="f-link-email">College email</label>
-              <input type="email" id="f-link-email" placeholder="you@kenyon.edu" maxLength={254} autoComplete="email"
+              <label className="lb" htmlFor="f-link-email">Email</label>
+              <input type="email" id="f-link-email" placeholder="you@example.com" maxLength={254} autoComplete="email"
                 className={linkErr ? 'err' : undefined} value={linkEmail}
                 onChange={(e) => setLinkEmail(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter') void sendLink(); }} />

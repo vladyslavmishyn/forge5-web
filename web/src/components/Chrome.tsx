@@ -112,7 +112,7 @@ export function Nav({
 }
 
 const TICKS = [
-  'Forge5 · one Saturday · Chalmers 330',
+  'Forge5 · February 20, 2027 · Chalmers Library',
   'Teams of 2–5',
   'All AI allowed — credit it',
   'Five Colleges of Ohio',
