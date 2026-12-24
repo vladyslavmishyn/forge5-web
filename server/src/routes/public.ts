@@ -4,7 +4,7 @@ import { forbidden } from '../http.js';
 import { getPhase } from '../sessions.js';
 import type { Deps } from '../app.js';
 
-export function publicRoutes({ pool, sessions, config, limiters, stateCache }: Deps): Router {
+export function publicRoutes({ pool, sessions, limiters, stateCache }: Deps): Router {
   const r = Router();
 
   r.get('/health', async (_req, res) => {
@@ -25,7 +25,7 @@ export function publicRoutes({ pool, sessions, config, limiters, stateCache }: D
 
   r.get('/me', async (req, res) => {
     const [user, isAdmin] = await Promise.all([sessions.user(req, res), sessions.isAdmin(req, res)]);
-    res.json(await meBody(pool, user, isAdmin, config.requireVerifiedEmailToVote));
+    res.json(await meBody(pool, user, isAdmin));
   });
 
   r.get('/results', async (_req, res) => {
@@ -57,8 +57,8 @@ export async function meBody(
   pool: Deps['pool'],
   user: Awaited<ReturnType<Deps['sessions']['user']>>,
   isAdmin: boolean,
-  verificationRequired: boolean,
 ) {
+  const verificationRequired = true;
   if (!user) return { user: null, isAdmin, verificationRequired };
   const [ballot, votes] = await Promise.all([
     pool.query('SELECT 1 FROM ballots WHERE user_id = $1', [user.id]),
@@ -93,9 +93,9 @@ export type PublicState = { phase: Phase } & Awaited<ReturnType<typeof loadPubli
 export async function loadPublicState(pool: Deps['pool']) {
   const [counts, projects, equipment] = await Promise.all([
     pool.query<{ students: number; teams: number; colleges: number }>(
-      `SELECT (SELECT count(*) FROM users) AS students,
+      `SELECT (SELECT count(*) FROM users WHERE email_verified_at IS NOT NULL) AS students,
               (SELECT count(*) FROM projects) AS teams,
-              (SELECT count(DISTINCT college) FROM users) AS colleges`,
+              (SELECT count(DISTINCT college) FROM users WHERE email_verified_at IS NOT NULL) AS colleges`,
     ),
     pool.query<{
       id: number;

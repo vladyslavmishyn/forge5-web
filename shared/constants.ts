@@ -34,7 +34,7 @@ export const INSTITUTIONS: readonly string[] = [
   'Oberlin College',
   'Ohio Wesleyan University',
   'The College of Wooster',
-  'Other Ohio institution',
+  'Other institution',
 ];
 
 export const MAX_VOTES = 3;
@@ -46,8 +46,5 @@ export function projectCode(id: number): string {
   return 'P-' + String(id).padStart(2, '0');
 }
 
-/**
- * Printable ASCII only (0x21-0x7E, no spaces, no control characters), exactly one "@", a dot in the domain.
- * ASCII-only also keeps JS toLowerCase() and Postgres lower() in agreement.
- */
-export const EMAIL_RE = /^[\x21-\x3f\x41-\x7e]+@[\x21-\x3f\x41-\x7e]+\.[\x21-\x3f\x41-\x7e]+$/;
+// One dot-atom mailbox only. Reject address lists, display names and invalid DNS labels.
+export const EMAIL_RE = /^(?=.{1,64}@)[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;

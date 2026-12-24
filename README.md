@@ -40,29 +40,26 @@ a transaction under a Postgres advisory lock and recorded in `schema_migrations`
 | Variable | Required | Default | Notes |
 |---|---|---|---|
 | `DATABASE_URL` | yes | — | `postgres://user:pass@host:5432/db` |
-| `DATABASE_SSL` | no | `false` | `true` → TLS without certificate verification (managed Postgres) |
+| `DATABASE_SSL` | no | `false` | `true` → TLS with certificate verification |
 | `PORT` | no | `3000` | |
-| `NODE_ENV` | no | — | `production` enables secure cookies, HSTS, redacted mailer, stricter checks |
+| `NODE_ENV` | no | — | `production` enables secure cookies, HSTS, mandatory SMTP, stricter checks |
 | `APP_URL` | prod | `http://localhost:5173` in dev | Public origin; used for email links and the CSRF Origin check |
 | `TRUST_PROXY` | no | `0` | Reverse-proxy hops (Render/Heroku/nginx: `1`) so rate limits see the real client IP |
 | `ADMIN_PASSWORD` | no | — | ≥ 16 chars. Unset/short → admin sign-in disabled (production refuses a short one) |
-| `SMTP_URL` | no | — | nodemailer URL, e.g. `smtps://user:pass@smtp.example.com:465` |
-| `MAIL_FROM` | no | `Forge5 <no-reply@localhost>` | From header |
-| `ALLOWED_EMAIL_DOMAINS` | no | `.edu` | Comma-separated domain suffixes allowed to register; empty = any |
-| `REQUIRE_VERIFIED_EMAIL_TO_VOTE` | no | `true` if `SMTP_URL` set, else `false` | Voters must have clicked their email link |
-
-Without `SMTP_URL` in production nothing is emailed (the log says "email disabled, would send to &lt;redacted&gt;"),
-so returning users cannot get sign-in links — configure SMTP for a real event.
+| `SMTP_URL` | prod | — | nodemailer URL, e.g. `smtps://user:pass@smtp.example.com:465` |
+| `MAIL_FROM` | prod | `Forge5 <no-reply@localhost>` | From header |
 
 ## How sign-in works
 
-Email addresses must be plain printable ASCII — internationalized addresses (non-ASCII characters) are rejected by design.
+Any email domain is welcome. Use a single email address without a display name.
 
 There are no passwords for students. Registering creates the account and signs that browser in (30-day
 session cookie). The confirmation email contains the rules and a link `APP_URL/signin#token=…` (valid 48 h)
 that confirms the email and signs in on any device. "Email me a sign-in link" sends a 20-minute, single-use
 link. The token lives in the URL fragment, so it never reaches server logs or `Referer`; the page redeems it
 with a POST (mail scanners that prefetch GET links cannot burn it).
+
+Only confirmed accounts can manage teams, request equipment or vote. Recover access by requesting a new sign-in link. Redeeming a link ends previous sessions and invalidates older links. Production requires HTTPS, SMTP_URL and MAIL_FROM.
 
 ## Admin usage
 

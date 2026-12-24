@@ -329,11 +329,11 @@ describe('ballot', () => {
     assert.equal((await solo.client.post('/api/ballot', { projectIds: p.slice(0, 3) })).status, 201);
   });
 
-  test('verified email required when enabled', async () => {
-    const strict = await startApp({ REQUIRE_VERIFIED_EMAIL_TO_VOTE: 'true' });
+  test('verified email required even with legacy opt-out', async () => {
+    const strict = await startApp({ REQUIRE_VERIFIED_EMAIL_TO_VOTE: 'false' });
     try {
       const { p } = await setup();
-      const unverified = await seedUser(strict);
+      const unverified = await seedUser(strict, { verified: false });
       const r = await unverified.client.post('/api/ballot', { projectIds: [p[0]] });
       assert.equal(r.status, 403);
       assert.equal(r.json.error, 'Confirm your email first — use the link we sent you.');
@@ -347,12 +347,12 @@ describe('ballot', () => {
     }
   });
 
-  test('REQUIRE_VERIFIED_EMAIL_TO_VOTE defaults to true when SMTP_URL is set', async () => {
+  test('verification is mandatory with or without SMTP', async () => {
     const withSmtp = await startApp({ SMTP_URL: 'smtp://localhost:2525', REQUIRE_VERIFIED_EMAIL_TO_VOTE: undefined });
     const without = await startApp({ SMTP_URL: undefined, REQUIRE_VERIFIED_EMAIL_TO_VOTE: undefined });
     try {
-      assert.equal(withSmtp.config.requireVerifiedEmailToVote, true);
-      assert.equal(without.config.requireVerifiedEmailToVote, false);
+      assert.equal((await withSmtp.client().get('/api/me')).json.verificationRequired, true);
+      assert.equal((await without.client().get('/api/me')).json.verificationRequired, true);
     } finally {
       await withSmtp.close();
       await without.close();

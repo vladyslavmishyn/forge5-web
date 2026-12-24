@@ -54,7 +54,7 @@ const ballotSchema = z
   })
   .strict();
 
-export function teamRoutes({ pool, sessions, config, stateCache }: Deps): Router {
+export function teamRoutes({ pool, sessions, stateCache }: Deps): Router {
   const r = Router();
 
   // ------------------------------------------------------------- projects
@@ -196,14 +196,11 @@ export function teamRoutes({ pool, sessions, config, stateCache }: Deps): Router
     if (ids.length !== projectIds.length) throw bad('Each project can get only one of your votes.');
     await withTx(pool, async (c) => {
       requirePhase(await getPhase(c, 'FOR SHARE'), ['vote'], 'Voting is not open.');
-      const me = await c.query<{ project_id: number | null; email_verified_at: Date | null }>(
-        'SELECT project_id, email_verified_at FROM users WHERE id = $1 FOR SHARE',
+      const me = await c.query<{ project_id: number | null }>(
+        'SELECT project_id FROM users WHERE id = $1 FOR SHARE',
         [user.id],
       );
       const row = me.rows[0]!;
-      if (config.requireVerifiedEmailToVote && !row.email_verified_at) {
-        throw forbidden('Confirm your email first — use the link we sent you.');
-      }
       if (row.project_id !== null && ids.includes(row.project_id)) {
         throw forbidden('You cannot vote for your own team.');
       }

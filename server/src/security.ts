@@ -90,14 +90,18 @@ export function createLimiters(): Limiters {
     adminLogin: mk(15 * 60 * 1000, 5, 'Too many admin sign-in attempts — try again in 15 minutes.'),
     emailLinkAllowed(email: string) {
       const now = Date.now();
-      if (perEmail.size > 50_000) {
-        for (const [k, ts] of perEmail) if (ts.every((t) => now - t > EMAIL_WINDOW)) perEmail.delete(k);
+      // Bound memory and avoid scanning all keys for every new address.
+      if (!perEmail.has(email) && perEmail.size >= 50_000) {
+        const oldest = perEmail.keys().next().value!;
+        if (now - perEmail.get(oldest)!.at(-1)! < EMAIL_WINDOW) return false;
+        perEmail.delete(oldest);
       }
       const recent = (perEmail.get(email) ?? []).filter((t) => now - t < EMAIL_WINDOW);
       if (recent.length >= EMAIL_LIMIT) {
         perEmail.set(email, recent);
         return false;
       }
+      perEmail.delete(email);
       recent.push(now);
       perEmail.set(email, recent);
       return true;

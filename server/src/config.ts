@@ -14,9 +14,6 @@ export interface Config {
   adminPassword: string | null;
   smtpUrl: string | null;
   mailFrom: string;
-  /** Lower-cased domain suffixes; empty = any domain allowed. */
-  allowedEmailDomains: string[];
-  requireVerifiedEmailToVote: boolean;
 }
 
 export class ConfigError extends Error {}
@@ -37,8 +34,6 @@ const envSchema = z.object({
   ADMIN_PASSWORD: z.string().optional(),
   SMTP_URL: z.string().optional(),
   MAIL_FROM: z.string().optional(),
-  ALLOWED_EMAIL_DOMAINS: z.string().optional(),
-  REQUIRE_VERIFIED_EMAIL_TO_VOTE: boolish.optional(),
 });
 
 export interface ConfigWarnings {
@@ -71,7 +66,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     throw new ConfigError(`APP_URL must be an absolute http(s) URL, got "${rawAppUrl}"`);
   }
   if (isProduction && !appOrigin.startsWith('https://')) {
-    warnings.push('APP_URL is not https — secure cookies will not be sent over plain http.');
+    throw new ConfigError('Production APP_URL must use HTTPS.');
   }
   const allowedOrigins = [appOrigin];
   if (!isProduction) {
@@ -92,27 +87,13 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   }
 
   const smtpUrl = e.SMTP_URL?.trim() || null;
-  let requireVerifiedEmailToVote = e.REQUIRE_VERIFIED_EMAIL_TO_VOTE ?? Boolean(smtpUrl);
-  if (!smtpUrl) {
-    if (isProduction) {
-      warnings.push(
-        'SMTP_URL is not set — sign-in and confirmation emails are DISABLED. Returning users cannot get ' +
-          'sign-in links and emails cannot be verified. Set SMTP_URL (and MAIL_FROM) before the event.',
-      );
-      if (requireVerifiedEmailToVote) {
-        warnings.push('REQUIRE_VERIFIED_EMAIL_TO_VOTE ignored: emails cannot be verified without SMTP_URL.');
-        requireVerifiedEmailToVote = false;
-      }
-    } else {
-      warnings.push('SMTP_URL is not set — emails will be printed to this console (dev only).');
-    }
+  if (isProduction && (!smtpUrl || !e.MAIL_FROM?.trim())) {
+    throw new ConfigError('Production requires SMTP_URL and MAIL_FROM.');
   }
-
-  const domainsRaw = e.ALLOWED_EMAIL_DOMAINS ?? '.edu';
-  const allowedEmailDomains = domainsRaw
-    .split(',')
-    .map((s) => s.trim().toLowerCase())
-    .filter(Boolean);
+  if (smtpUrl && !z.url({ protocol: /^smtps?$/ }).safeParse(smtpUrl).success) {
+    throw new ConfigError('SMTP_URL must be an SMTP or SMTPS URL.');
+  }
+  if (!smtpUrl) warnings.push('Development email links will be printed to the console.');
 
   return {
     databaseUrl: e.DATABASE_URL,
@@ -125,20 +106,6 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     adminPassword,
     smtpUrl,
     mailFrom: e.MAIL_FROM?.trim() || 'Forge5 <no-reply@localhost>',
-    allowedEmailDomains,
-    requireVerifiedEmailToVote,
     warnings,
   };
-}
-
-/** True if the email's domain matches one of the allowed suffixes (or no restriction is configured). */
-export function emailDomainAllowed(config: Pick<Config, 'allowedEmailDomains'>, email: string): boolean {
-  if (config.allowedEmailDomains.length === 0) return true;
-  const domain = email.slice(email.lastIndexOf('@') + 1).toLowerCase();
-  return config.allowedEmailDomains.some((s) => {
-    const bare = s.replace(/^\.+/, '');
-    if (!bare) return false;
-    if (s.startsWith('.')) return domain.endsWith('.' + bare) || domain === bare;
-    return domain === bare || domain.endsWith('.' + bare);
-  });
 }

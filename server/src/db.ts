@@ -10,7 +10,7 @@ export type PoolClient = pg.PoolClient;
 export function createPool(config: Pick<Config, 'databaseUrl' | 'databaseSsl'>): pg.Pool {
   const pool = new pg.Pool({
     connectionString: config.databaseUrl,
-    ssl: config.databaseSsl ? { rejectUnauthorized: false } : undefined,
+    ssl: config.databaseSsl ? { rejectUnauthorized: true } : undefined,
     max: 10,
     statement_timeout: 5000,
     idle_in_transaction_session_timeout: 10000,
