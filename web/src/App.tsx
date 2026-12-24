@@ -141,7 +141,7 @@ export function App() {
   // --------------------------------------------------------------- render
   const phase: Phase = state?.phase ?? 'reg';
   const needsVerification = !!me.user && me.verificationRequired && !me.user.emailVerified;
-  const verificationBlocked = needsVerification && ['proj', 'equip', 'vote', 'admin'].includes(view);
+  const verificationBlocked = needsVerification && ['proj', 'equip', 'vote'].includes(view);
 
   return (
     <>

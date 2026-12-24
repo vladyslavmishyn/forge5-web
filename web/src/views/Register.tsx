@@ -164,7 +164,7 @@ export function Register({ on, phase, me, onRegistered, onSignOut, goProjects }:
               <select id="f-college" className={errs.college ? 'err' : undefined} value={college}
                 onChange={(e) => setCollege(e.target.value)}>
                 <option value="">Select…</option>
-                {INSTITUTIONS.map((i) => <option key={i} value={i}>{i === 'Other Ohio institution' ? 'Other institution' : i}</option>)}
+                {INSTITUTIONS.map((i) => <option key={i} value={i}>{i}</option>)}
               </select>
             </div>
             <div className="field">

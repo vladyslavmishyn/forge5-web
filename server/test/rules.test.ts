@@ -52,7 +52,7 @@ describe('phase gating table', () => {
       const joiner = await seedUser(app);
       const member = await seedUser(app);
       const voter = await seedUser(app);
-      const other = await seedProject({ members: [member.id], cap: 5 });
+      const other = await seedProject({ members: [member.id, (await seedUser(app)).id], cap: 5 });
       const other2 = await seedProject({ cap: 5 });
       await pool().query('INSERT INTO equipment_requests (project_id) VALUES ($1)', [other]);
       await setPhase(phase);
@@ -144,8 +144,10 @@ describe('projects', () => {
 
   test('leaving an empty project with active equipment keeps it', async () => {
     const a = await seedUser(app);
-    const pid = await seedProject({ members: [a.id] });
+    const mate = await seedUser(app);
+    const pid = await seedProject({ members: [a.id, mate.id] });
     assert.equal((await a.client.post('/api/equipment/requests', { items: { esp32: 2 } })).status, 201);
+    assert.equal((await mate.client.post(`/api/projects/${pid}/leave`, {})).status, 200);
     const r = await a.client.post(`/api/projects/${pid}/leave`, {});
     assert.equal(r.status, 200);
     assert.equal(r.json.deleted, false);
@@ -190,6 +192,17 @@ describe('projects', () => {
 });
 
 describe('equipment', () => {
+  test('solo projects can recruit but cannot order equipment, receive votes or rank', async () => {
+    const owner = await seedUser(app);
+    const voter = await seedUser(app);
+    const id = await seedProject({ members: [owner.id] });
+    assert.equal((await owner.client.post('/api/equipment/requests', { items: { led: 1 } })).status, 403);
+    await setPhase('vote');
+    assert.equal((await voter.client.post('/api/ballot', { projectIds: [id] })).status, 403);
+    await setPhase('result');
+    assert.deepEqual((await voter.client.get('/api/results')).json, []);
+  });
+
   test('requires sign-in and a team; validates keys and quantities', async () => {
     assert.equal((await app.client().post('/api/equipment/requests', { items: { led: 1 } })).status, 401);
     const solo = await seedUser(app);
@@ -197,7 +210,7 @@ describe('equipment', () => {
     assert.equal(r.status, 403);
     assertCleanError(r);
     const a = await seedUser(app);
-    await seedProject({ members: [a.id] });
+    await seedProject({ members: [a.id, (await seedUser(app)).id] });
     for (const items of [{}, { nope: 1 }, { led: 0 }, { led: 1000 }, { LED: 1 }, { 'led; DROP TABLE users': 1 }]) {
       const x = await a.client.post('/api/equipment/requests', { items });
       assert.equal(x.status, 400, `${JSON.stringify(items)} -> ${x.status}`);
@@ -216,7 +229,7 @@ describe('equipment', () => {
 
   test('returning restores availability (idempotent)', async () => {
     const a = await seedUser(app);
-    await seedProject({ members: [a.id] });
+    await seedProject({ members: [a.id, (await seedUser(app)).id] });
     const r = await a.client.post('/api/equipment/requests', { items: { mic: 8 } });
     assert.equal(r.status, 201);
     assert.equal((await a.client.post('/api/equipment/requests', { items: { mic: 1 } })).status, 409);
@@ -237,7 +250,7 @@ describe('equipment', () => {
     const teams = [];
     for (let i = 0; i < 12; i++) {
       const u = await seedUser(app);
-      await seedProject({ members: [u.id] });
+      await seedProject({ members: [u.id, (await seedUser(app)).id] });
       teams.push(u);
     }
     const results = await Promise.all(teams.map((t) => t.client.post('/api/equipment/requests', { items: { mic: 1, ultra: 1 } })));
@@ -255,8 +268,8 @@ describe('equipment', () => {
     // Opposite lock order in the same instant must not deadlock into a 500.
     const u1 = await seedUser(app);
     const u2 = await seedUser(app);
-    await seedProject({ members: [u1.id] });
-    await seedProject({ members: [u2.id] });
+    await seedProject({ members: [u1.id, (await seedUser(app)).id] });
+    await seedProject({ members: [u2.id, (await seedUser(app)).id] });
     const rs = await Promise.all([
       u1.client.post('/api/equipment/requests', { items: { usb: 1, bread: 1, led: 1 } }),
       u2.client.post('/api/equipment/requests', { items: { led: 1, bread: 1, usb: 1 } }),
@@ -266,7 +279,7 @@ describe('equipment', () => {
 
   test('a large single request exceeding stock is rejected atomically', async () => {
     const a = await seedUser(app);
-    await seedProject({ members: [a.id] });
+    await seedProject({ members: [a.id, (await seedUser(app)).id] });
     const r = await a.client.post('/api/equipment/requests', { items: { led: 5, mic: 99 } });
     assert.equal(r.status, 409);
     assert.equal(await count('SELECT count(*) n FROM equipment_requests'), 0);
@@ -279,7 +292,7 @@ describe('ballot', () => {
     const mate = await seedUser(app);
     const own = await seedProject({ members: [voter.id, mate.id], title: 'Own' });
     const p = [];
-    for (let i = 0; i < 4; i++) p.push(await seedProject({ title: `Other ${i}` }));
+    for (let i = 0; i < 4; i++) p.push(await seedProject({ title: `Other ${i}`, members: [(await seedUser(app)).id, (await seedUser(app)).id] }));
     await setPhase('vote');
     return { voter, own, p };
   }
@@ -364,7 +377,7 @@ describe('results', () => {
   test('math and ordering: votes desc, then id asc; memberCount correct', async () => {
     const members = await Promise.all(Array.from({ length: 6 }, () => seedUser(app)));
     const p1 = await seedProject({ title: 'One', members: [members[0]!.id, members[1]!.id] });
-    const p2 = await seedProject({ title: 'Two', members: [members[2]!.id] });
+    const p2 = await seedProject({ title: 'Two', members: [members[2]!.id, (await seedUser(app)).id] });
     const p3 = await seedProject({ title: 'Three', members: [members[3]!.id, members[4]!.id, members[5]!.id] });
     const p4 = await seedProject({ title: 'Four (no votes)' });
     await setPhase('vote');
@@ -390,10 +403,9 @@ describe('results', () => {
     assert.deepEqual(
       r.json.map((x: { id: number; votes: number; memberCount: number; title: string }) => [x.title, x.votes, x.memberCount]),
       [
-        ['Two', 5, 1],
+        ['Two', 5, 2],
         ['One', 3, 2],
         ['Three', 3, 3],
-        ['Four (no votes)', 0, 0],
       ],
     );
     assert.ok(p1 < p3 && p4 > 0);

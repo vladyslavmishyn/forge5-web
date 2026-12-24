@@ -136,7 +136,7 @@ export function Footer() {
     <footer>
       <div className="wrap fin">
         <span>Forge5 · Portal · Kenyon College</span>
-        <span>Organizers: Vladyslav Mishyn &amp; Quan Doan · Advisor: Prof. Skon</span>
+        <span>Organizers: Vladyslav Mishyn &amp; Quang Doan · Advisor: Prof. Skon</span>
         <span>Your details are used only to run this event</span>
       </div>
     </footer>

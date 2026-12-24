@@ -142,11 +142,16 @@ export function teamRoutes({ pool, sessions, stateCache }: Deps): Router {
     const keys = Object.keys(items).sort();
     const out = await withTx(pool, async (c) => {
       requirePhase(await getPhase(c, 'FOR SHARE'), ['reg', 'build'], 'The equipment desk is closed for new requests.');
-      const me = await c.query<{ project_id: number | null }>('SELECT project_id FROM users WHERE id = $1 FOR SHARE', [
-        user.id,
-      ]);
-      const projectId = me.rows[0]?.project_id;
+      // Join and leave also lock this project before changing membership.
+      const projectId = user.project_id;
       if (!projectId) throw forbidden('Join or post a project first — the desk issues one pick-list per team.');
+      await c.query('SELECT id FROM projects WHERE id = $1 FOR UPDATE', [projectId]);
+      const team = await c.query<{ id: number }>(
+        'SELECT id FROM users WHERE project_id = $1 AND email_verified_at IS NOT NULL',
+        [projectId],
+      );
+      if (!team.rows.some((member) => member.id === user.id)) throw forbidden('You are no longer on this team.');
+      if (team.rows.length < TEAM_CAP_MIN) throw forbidden('Equipment requires at least two confirmed team members.');
       const eq = await c.query<{ key: string; name: string; stock_total: number }>(
         'SELECT key, name, stock_total FROM equipment WHERE key = ANY($1::text[]) ORDER BY key FOR UPDATE',
         [keys],
@@ -208,6 +213,12 @@ export function teamRoutes({ pool, sessions, stateCache }: Deps): Router {
         ids,
       ]);
       if (found.rows[0]!.n !== ids.length) throw notFound('One of those projects no longer exists.');
+      const eligible = await c.query(
+        `SELECT project_id FROM users WHERE project_id = ANY($1::bigint[]) AND email_verified_at IS NOT NULL
+          GROUP BY project_id HAVING count(*) >= $2`,
+        [ids, TEAM_CAP_MIN],
+      );
+      if (eligible.rowCount !== ids.length) throw forbidden('Only teams with at least two confirmed members are eligible.');
       const b = await c.query('INSERT INTO ballots (user_id) VALUES ($1) ON CONFLICT DO NOTHING', [user.id]);
       if (b.rowCount !== 1) throw conflict('You already voted.');
       await c.query(

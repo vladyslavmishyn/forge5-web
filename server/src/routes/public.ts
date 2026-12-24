@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { projectCode, type Phase } from '../../../shared/constants.js';
+import { TEAM_CAP_MIN, projectCode, type Phase } from '../../../shared/constants.js';
 import { forbidden } from '../http.js';
 import { getPhase } from '../sessions.js';
 import type { Deps } from '../app.js';
@@ -33,10 +33,12 @@ export function publicRoutes({ pool, sessions, limiters, stateCache }: Deps): Ro
     if (phase !== 'result') throw forbidden('Results are sealed until they are announced.');
     const rows = await pool.query<{ id: number; title: string; fields: string[]; member_count: number; votes: number }>(
       `SELECT p.id, p.title, p.fields,
-              (SELECT count(*) FROM users u WHERE u.project_id = p.id) AS member_count,
+              (SELECT count(*) FROM users u WHERE u.project_id = p.id AND u.email_verified_at IS NOT NULL) AS member_count,
               (SELECT count(*) FROM ballot_votes v WHERE v.project_id = p.id) AS votes
          FROM projects p
+        WHERE (SELECT count(*) FROM users u WHERE u.project_id = p.id AND u.email_verified_at IS NOT NULL) >= $1
         ORDER BY votes DESC, p.id ASC`,
+      [TEAM_CAP_MIN],
     );
     res.json(
       rows.rows.map((p) => ({
@@ -112,7 +114,7 @@ export async function loadPublicState(pool: Deps['pool']) {
                          ORDER BY u.team_joined_at, u.id) FILTER (WHERE u.id IS NOT NULL),
                 '[]'::json) AS members
          FROM projects p
-         LEFT JOIN users u ON u.project_id = p.id
+         LEFT JOIN users u ON u.project_id = p.id AND u.email_verified_at IS NOT NULL
         GROUP BY p.id
         ORDER BY p.created_at DESC, p.id DESC`,
     ),
