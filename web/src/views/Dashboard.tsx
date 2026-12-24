@@ -23,7 +23,7 @@ export function Dashboard({ state, on }: { state: AppState; on: boolean }) {
 
       <div className="sec-h">
         <h2>Run of the day</h2>
-        <p>One Saturday, 9:00 a.m. to 6:00 p.m., Chalmers Library 330. Everything below runs through this portal.</p>
+        <p>February 20, 2027 · 9:00 a.m. to 6:00 p.m. · Chalmers Library. Everything below runs through this portal.</p>
       </div>
       <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
         <div id="sched">
