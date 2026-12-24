@@ -9,7 +9,7 @@ bash scripts/backup-restore-drill.sh
 ```
 
 The script initializes a disposable PostgreSQL cluster under the system temporary
-directory, applies the current initial migration, inserts synthetic registration
+directory, applies all numbered migrations, inserts synthetic registration
 and team data, then checks those fields after a database server restart and after
 a `pg_dump`/`pg_restore` into a freshly created database. It stops and removes the
 temporary cluster on exit. It does not read `DATABASE_URL`, connect to a running

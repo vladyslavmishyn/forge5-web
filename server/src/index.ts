@@ -1,3 +1,4 @@
+import { startReminders } from './reminders.js';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './app.js';
@@ -27,7 +28,9 @@ async function main() {
   const staticDir = fileURLToPath(new URL(runningTs ? '../../dist/web/' : '../../web/', import.meta.url));
   const serveStatic = existsSync(staticDir);
 
-  const app = createApp({ pool, config, mailer: createMailer(config), staticDir: serveStatic ? staticDir : null });
+  const mailer = createMailer(config);
+  const stopReminders = config.smtpUrl ? startReminders(pool, mailer, config.appUrl) : undefined;
+  const app = createApp({ pool, config, mailer, staticDir: serveStatic ? staticDir : null });
   const server = app.listen(config.port, () => {
     console.log(
       `[server] listening on :${config.port} (${config.isProduction ? 'production' : 'development'})` +
@@ -39,6 +42,7 @@ async function main() {
   const shutdown = (signal: string) => {
     if (closing) return;
     closing = true;
+    stopReminders?.();
     console.log(`[server] ${signal} received, shutting down`);
     const force = setTimeout(() => process.exit(1), 10_000);
     force.unref();

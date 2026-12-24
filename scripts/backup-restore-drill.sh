@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Disposable local PostgreSQL cluster: this never reads or writes an app database.
-for tool in initdb pg_ctl pg_dump pg_restore psql; do
+for tool in initdb pg_ctl pg_dump pg_restore psql createdb dropdb; do
   command -v "$tool" >/dev/null || { echo "Required PostgreSQL tool not found: $tool" >&2; exit 1; }
 done
 
@@ -24,7 +24,9 @@ pg_ctl -D "$data" -l "$root/postgres.log" -o "-k $socket -p $port -c listen_addr
 started=1
 createdb forge5_drill
 export PGDATABASE=forge5_drill
-psql -X -v ON_ERROR_STOP=1 -f server/migrations/001_init.sql >/dev/null
+for migration in server/migrations/[0-9][0-9][0-9]_*.sql; do
+  psql -X -v ON_ERROR_STOP=1 -f "$migration" >/dev/null
+done
 
 # Representative registration and team association, using only synthetic data.
 psql -X -v ON_ERROR_STOP=1 <<'SQL' >/dev/null
