@@ -3,6 +3,8 @@ import type { Mailer } from './mailer.js';
 import { EMAIL_RE } from '../../shared/constants.js';
 
 const event = new Date('2027-02-20T09:00:00-05:00');
+const eventDate = event.toLocaleDateString('en-US', { timeZone: 'America/New_York', dateStyle: 'long' });
+const startTime = event.toLocaleTimeString('en-US', { timeZone: 'America/New_York', timeStyle: 'short' });
 const day = 24 * 60 * 60 * 1000;
 
 // Each claim is committed before contacting SMTP. A crashed worker leaves a
@@ -31,8 +33,8 @@ export async function sendReminders(pool: Pool, mailer: Mailer, appUrl: string, 
     try {
       await mailer.send({
         kind: 'reminder', to: email, link: appUrl,
-        subject: 'Forge5 reminder — February 20, 2027',
-        text: `Forge5 starts Saturday, February 20, 2027 at 9:00 a.m. Eastern and ends at 6:00 p.m. Eastern.\n\nCheck your team and schedule at ${appUrl}\n`,
+        subject: `Forge5 reminder — ${eventDate}`,
+        text: `Forge5 starts ${eventDate} at ${startTime} Eastern and ends at 6:00 p.m. Eastern.\n\nCheck your team and schedule at ${appUrl}\n`,
       });
       await pool.query('UPDATE event_reminders SET sent_at = now() WHERE user_id = $1 AND event_at = $2', [id, event]);
     } catch {

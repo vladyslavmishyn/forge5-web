@@ -244,3 +244,4 @@ input[type=password]{
   .card{box-shadow:none}
   .pick{break-inside:avoid}
 }
+.resend-help{font-size:13px;font-weight:600;margin-bottom:12px}

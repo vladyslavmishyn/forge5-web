@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { EMAIL_RE, INSTITUTIONS, SKILLS } from '../../../shared/constants.js';
+import { normalizeEmail, INSTITUTIONS, SKILLS } from '../../../shared/constants.js';
 import { withTx } from '../db.js';
 import { bad, conflict, hashToken, newToken, parse, text } from '../http.js';
 import type { Mail } from '../mailer.js';
@@ -11,14 +11,7 @@ import { meBody } from './public.js';
 const SIGNIN_TTL_S = 20 * 60;
 const CONFIRM_TTL_S = 48 * 3600;
 
-// Validate BEFORE lower-casing: EMAIL_RE admits printable ASCII only, so no control characters
-// (Postgres rejects NUL) and no non-ASCII letters whose JS/Postgres lower-casing could disagree.
-const emailSchema = z
-  .string()
-  .trim()
-  .max(254)
-  .refine((s) => EMAIL_RE.test(s), { message: 'invalid email' })
-  .transform((s) => s.toLowerCase());
+const emailSchema = z.string().max(254).transform(normalizeEmail).pipe(z.string());
 
 const registerSchema = z
   .object({
@@ -123,7 +116,7 @@ export function authRoutes({ pool, sessions, config, mailer, limiters, stateCach
       link: url,
       subject: 'Forge5: confirm your registration',
       text:
-        `Hi ${body.name},\n\nYou're registered for Forge5.\n\n` +
+        `Hello,\n\nYou're registered for Forge5.\n\n` +
         `Confirm your email with the link below. It also signs you in on any device and expires in 48 hours:\n${url}\n\n` +
         `${RULES_TEXT}\n\nIf you did not register, you can ignore this email.\n`,
     });
@@ -175,20 +168,22 @@ export function authRoutes({ pool, sessions, config, mailer, limiters, stateCach
     );
     const userId = await withTx(pool, async (c) => {
       // Lock the account first so concurrent redemptions cannot both win.
+      const tokenHash = hashToken(token);
       const account = await c.query<{ id: number }>(
         `SELECT u.id FROM users u JOIN login_tokens t ON t.user_id = u.id
           WHERE t.token_hash = $1 AND t.used_at IS NULL AND t.expires_at > now()
           FOR UPDATE OF u`,
-        [hashToken(token)],
+        [tokenHash],
       );
       const id = account.rows[0]?.id;
+      if (!id) throw bad('That sign-in link is invalid or has expired. Request a new one.');
       const used = await c.query(
         `UPDATE login_tokens SET used_at = now()
           WHERE user_id = $1 AND used_at IS NULL AND expires_at > now()
           RETURNING token_hash`,
         [id],
       );
-      if (!id || !used.rows.some((row) => row.token_hash === hashToken(token))) {
+      if (!used.rows.some((row) => row.token_hash === tokenHash)) {
         throw bad('That sign-in link is invalid or has expired. Request a new one.');
       }
       await c.query('UPDATE users SET email_verified_at = COALESCE(email_verified_at, now()) WHERE id = $1', [id]);

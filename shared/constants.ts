@@ -48,3 +48,17 @@ export function projectCode(id: number): string {
 
 // One dot-atom mailbox only. Reject address lists, display names and invalid DNS labels.
 export const EMAIL_RE = /^(?=.{1,64}@)[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
+
+// Convert international domains to DNS form before validation and account lookup.
+// Restrict URL input to domain characters so paths, credentials and ports cannot be dropped.
+export function normalizeEmail(value: string): string | null {
+  const parts = value.trim().split('@');
+  const [local, domain] = parts;
+  if (parts.length !== 2 || !local || !domain || !/^[\p{L}\p{M}\p{N}.-]+$/u.test(domain)) return null;
+  try {
+    const address = local + '@' + new URL('https://' + domain).hostname;
+    return address.length <= 254 && EMAIL_RE.test(address) ? address.toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}

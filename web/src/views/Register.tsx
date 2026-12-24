@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { EMAIL_RE, INSTITUTIONS, SKILLS, type Phase } from '../../../shared/constants';
+import { normalizeEmail, INSTITUTIONS, SKILLS, type Phase } from '../../../shared/constants';
 import { api, errMsg, type Me } from '../api';
 import { Msg } from '../components/Msg';
 import { useFlash } from '../useFlash';
@@ -49,7 +49,7 @@ export function Register({ on, phase, me, onRegistered, onSignOut, goProjects }:
     if (busy) return;
     const e = {
       name: name.trim() === '',
-      email: !EMAIL_RE.test(email.trim()),
+      email: !normalizeEmail(email.trim()),
       college: college === '',
     };
     setErrs(e);
@@ -96,7 +96,7 @@ export function Register({ on, phase, me, onRegistered, onSignOut, goProjects }:
 
   async function sendLink() {
     const v = linkEmail.trim();
-    if (!EMAIL_RE.test(v)) {
+    if (!normalizeEmail(v)) {
       setLinkErr(true);
       flash('Enter the email you registered with.', true);
       return;
@@ -223,7 +223,7 @@ export function Register({ on, phase, me, onRegistered, onSignOut, goProjects }:
           <h3 style={{ fontSize: '17px', textTransform: 'uppercase', marginBottom: '10px' }}>
             {user ? 'Confirm your email or get a new link' : 'Already registered?'}
           </h3>
-          {user && needsVerify && <p style={{ fontSize: '13px', fontWeight: 600, marginBottom: '12px' }}>Enter the same email you registered with. We’ll send a fresh confirmation link.</p>}
+          {user && needsVerify && <p className="resend-help">Enter the same email you registered with. We’ll send a fresh confirmation link.</p>}
           <div style={{ display: 'flex', gap: '11px', flexWrap: 'wrap', alignItems: 'center' }}>
             <div style={{ flex: 1, minWidth: '220px' }}>
               <label className="lb" htmlFor="f-link-email">Email</label>

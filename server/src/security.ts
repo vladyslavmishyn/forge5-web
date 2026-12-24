@@ -52,6 +52,8 @@ export interface Limiters {
   api: RequestHandler;
   /** Backstop for the (cached, generally exempt) public GET /api/state. */
   state: RequestHandler;
+  health: RequestHandler;
+  teamWrite: RequestHandler;
   register: RequestHandler;
   authLink: RequestHandler;
   authRedeem: RequestHandler;
@@ -84,6 +86,15 @@ export function createLimiters(): Limiters {
   return {
     api: mk(60 * 1000, 1200, undefined, isPublicPoll),
     state: mk(60 * 1000, 3000),
+    health: mk(60 * 1000, 1500),
+    teamWrite: rateLimit({
+      windowMs: 60_000,
+      limit: 30,
+      keyGenerator: (_req, res) => String(res.locals.user.id),
+      standardHeaders: 'draft-7',
+      legacyHeaders: false,
+      message: tooMany('Too many team actions. Try again in a minute.'),
+    }),
     register: mk(10 * 60 * 1000, 200, 'Too many registrations from this network — try again in a few minutes.'),
     authLink: mk(15 * 60 * 1000, 60, 'Too many sign-in link requests — try again in 15 minutes.'),
     authRedeem: mk(15 * 60 * 1000, 100, 'Too many sign-in attempts — try again in 15 minutes.'),

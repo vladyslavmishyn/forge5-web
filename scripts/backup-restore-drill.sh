@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Disposable local PostgreSQL cluster: this never reads or writes an app database.
-for tool in initdb pg_ctl pg_dump pg_restore psql createdb dropdb; do
+for tool in initdb pg_ctl pg_dump pg_restore psql createdb; do
   command -v "$tool" >/dev/null || { echo "Required PostgreSQL tool not found: $tool" >&2; exit 1; }
 done
 
@@ -18,6 +18,7 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
+unset PGHOSTADDR PGSERVICE PGSERVICEFILE PGOPTIONS
 export PGHOST="$socket" PGPORT="$port" PGUSER="$(id -un)" PGDATABASE=postgres
 initdb -D "$data" --auth=trust --username="$PGUSER" >/dev/null
 pg_ctl -D "$data" -l "$root/postgres.log" -o "-k $socket -p $port -c listen_addresses=''" -w start >/dev/null
@@ -52,9 +53,9 @@ verify_fixture "Before restart"
 pg_ctl -D "$data" -m fast -w restart >/dev/null
 verify_fixture "After restart"
 pg_dump --format=custom --no-owner --file="$root/forge5.dump" forge5_drill
-dropdb forge5_drill
-createdb forge5_drill
-pg_restore --no-owner --exit-on-error --dbname=forge5_drill "$root/forge5.dump"
+createdb forge5_restored
+export PGDATABASE=forge5_restored
+pg_restore --no-owner --exit-on-error --dbname=forge5_restored "$root/forge5.dump"
 verify_fixture "After backup restore"
 
 echo "Backup/restore drill passed (dump size: $(wc -c < "$root/forge5.dump") bytes)."

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { after, before, beforeEach, describe, test } from 'node:test';
+import { after, afterEach, beforeEach, describe, test } from 'node:test';
 import {
   assertCleanError,
   endPool,
@@ -13,16 +13,12 @@ import {
 } from './helpers.js';
 
 let app: TestApp;
-before(async () => {
-  app = await startApp({ REQUIRE_VERIFIED_EMAIL_TO_VOTE: 'false' });
-});
 beforeEach(async () => {
+  app = await startApp({ REQUIRE_VERIFIED_EMAIL_TO_VOTE: 'false' });
   await resetDb();
 });
-after(async () => {
-  await app.close();
-  await endPool();
-});
+afterEach(() => app.close());
+after(endPool);
 
 const newProject = (over: Record<string, unknown> = {}) => ({
   title: 'Solar Sensor Net',
@@ -120,6 +116,14 @@ describe('projects', () => {
     assert.equal(await count('SELECT count(*) n FROM projects'), 1);
   });
 
+  test('mutation limits are isolated by verified account', async () => {
+    const a = await seedUser(app);
+    const b = await seedUser(app);
+    for (let i = 0; i < 30; i++) assert.equal((await a.client.post('/api/projects', {})).status, 400);
+    assert.equal((await a.client.post('/api/projects', newProject())).status, 429);
+    assert.equal((await b.client.post('/api/projects', newProject())).status, 201);
+  });
+
   test('join/leave basics', async () => {
     const a = await seedUser(app);
     const b = await seedUser(app);
@@ -142,16 +146,18 @@ describe('projects', () => {
     assert.equal(await count('SELECT count(*) n FROM projects WHERE id = $1', [pid]), 0, 'empty project deleted');
   });
 
-  test('leaving an empty project with active equipment keeps it', async () => {
+  test('a two-person team must return active equipment before a member leaves', async () => {
     const a = await seedUser(app);
     const mate = await seedUser(app);
     const pid = await seedProject({ members: [a.id, mate.id] });
-    assert.equal((await a.client.post('/api/equipment/requests', { items: { esp32: 2 } })).status, 201);
-    assert.equal((await mate.client.post(`/api/projects/${pid}/leave`, {})).status, 200);
-    const r = await a.client.post(`/api/projects/${pid}/leave`, {});
-    assert.equal(r.status, 200);
-    assert.equal(r.json.deleted, false);
-    assert.equal(await count('SELECT count(*) n FROM projects WHERE id = $1', [pid]), 1);
+    const order = await a.client.post('/api/equipment/requests', { items: { esp32: 2 } });
+    assert.equal(order.status, 201);
+    const leave = () => mate.client.post(`/api/projects/${pid}/leave`, {});
+    assert.equal((await leave()).status, 409);
+    assert.equal(await count('SELECT count(*) n FROM users WHERE project_id = $1', [pid]), 2);
+    const admin = await app.admin();
+    assert.equal((await admin.post(`/api/admin/requests/${order.json.id}/return`, {})).status, 200);
+    assert.equal((await leave()).status, 200);
   });
 
   test('team cap holds under 10 concurrent joins (cap 2, 1 existing member)', async () => {

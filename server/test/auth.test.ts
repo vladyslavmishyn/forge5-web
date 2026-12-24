@@ -113,7 +113,9 @@ describe('registration + session cookie', () => {
       assert.equal(r.status, 201);
       assert.equal(app.mails.at(-1)?.to, email);
     }
-    for (const email of ['a,b@test.com', 'a..b@test.com', 'a@-bad.org', 'a@bad..org', 'a@local']) {
+    const idn = await app.client().post('/api/register', validRegistration({ email: 'Ada@bücher.example' }));
+    assert.equal(idn.json.user.email, 'ada@xn--bcher-kva.example');
+    for (const email of ['a@valid.com/path', 'a,b@test.com', 'a..b@test.com', 'a@-bad.org', 'a@bad..org', 'a@local']) {
       assert.equal((await app.client().post('/api/register', validRegistration({ email }))).status, 400);
     }
   });

@@ -7,7 +7,7 @@ import type { Deps } from '../app.js';
 export function publicRoutes({ pool, sessions, limiters, stateCache }: Deps): Router {
   const r = Router();
 
-  r.get('/health', async (_req, res) => {
+  r.get('/health', limiters.health, async (_req, res) => {
     try {
       await pool.query('SELECT 1');
       res.json({ ok: true });
@@ -33,10 +33,11 @@ export function publicRoutes({ pool, sessions, limiters, stateCache }: Deps): Ro
     if (phase !== 'result') throw forbidden('Results are sealed until they are announced.');
     const rows = await pool.query<{ id: number; title: string; fields: string[]; member_count: number; votes: number }>(
       `SELECT p.id, p.title, p.fields,
-              (SELECT count(*) FROM users u WHERE u.project_id = p.id AND u.email_verified_at IS NOT NULL) AS member_count,
+              count(u.id) AS member_count,
               (SELECT count(*) FROM ballot_votes v WHERE v.project_id = p.id) AS votes
          FROM projects p
-        WHERE (SELECT count(*) FROM users u WHERE u.project_id = p.id AND u.email_verified_at IS NOT NULL) >= $1
+         JOIN users u ON u.project_id = p.id AND u.email_verified_at IS NOT NULL
+        GROUP BY p.id HAVING count(u.id) >= $1
         ORDER BY votes DESC, p.id ASC`,
       [TEAM_CAP_MIN],
     );
