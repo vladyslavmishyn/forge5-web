@@ -13,6 +13,7 @@ export interface Config {
   /** null when admin sign-in is disabled. */
   adminPassword: string | null;
   smtpUrl: string | null;
+  gmail: { clientId: string; clientSecret: string; refreshToken: string } | null;
   mailFrom: string;
 }
 
@@ -33,6 +34,9 @@ const envSchema = z.object({
   TRUST_PROXY: z.coerce.number().int().min(0).max(10).default(0),
   ADMIN_PASSWORD: z.string().optional(),
   SMTP_URL: z.string().optional(),
+  GMAIL_CLIENT_ID: z.string().trim().optional(),
+  GMAIL_CLIENT_SECRET: z.string().trim().optional(),
+  GMAIL_REFRESH_TOKEN: z.string().trim().optional(),
   MAIL_FROM: z.string().optional(),
 });
 
@@ -87,13 +91,21 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   }
 
   const smtpUrl = e.SMTP_URL?.trim() || null;
-  if (isProduction && (!smtpUrl || !e.MAIL_FROM?.trim())) {
-    throw new ConfigError('Production requires SMTP_URL and MAIL_FROM.');
+  const { GMAIL_CLIENT_ID: clientId, GMAIL_CLIENT_SECRET: clientSecret, GMAIL_REFRESH_TOKEN: refreshToken } = e;
+  const gmail = clientId && clientSecret && refreshToken ? { clientId, clientSecret, refreshToken } : null;
+  if ((clientId || clientSecret || refreshToken) && !gmail) {
+    throw new ConfigError('Gmail requires GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET and GMAIL_REFRESH_TOKEN.');
+  }
+  if (gmail && (smtpUrl || !e.MAIL_FROM?.trim())) {
+    throw new ConfigError('Set MAIL_FROM and remove SMTP_URL when using Gmail.');
+  }
+  if (isProduction && ((!gmail && !smtpUrl) || !e.MAIL_FROM?.trim())) {
+    throw new ConfigError('Production requires Gmail OAuth or SMTP_URL, plus MAIL_FROM.');
   }
   if (smtpUrl && (!z.url({ protocol: /^smtps?$/ }).safeParse(smtpUrl).success || !new URL(smtpUrl).hostname)) {
     throw new ConfigError('SMTP_URL must be an SMTP or SMTPS URL.');
   }
-  if (!smtpUrl) warnings.push('Development email links will be printed to the console.');
+  if (!smtpUrl && !gmail) warnings.push('Development email links will be printed to the console.');
 
   return {
     databaseUrl: e.DATABASE_URL,
@@ -105,6 +117,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     trustProxy: e.TRUST_PROXY,
     adminPassword,
     smtpUrl,
+    gmail,
     mailFrom: e.MAIL_FROM?.trim() || 'Forge5 <no-reply@localhost>',
     warnings,
   };

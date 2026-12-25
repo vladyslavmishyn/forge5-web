@@ -8,3 +8,5 @@ dist
 .DS_Store
 Dockerfile
 .dockerignore
+
+client_secret*.json

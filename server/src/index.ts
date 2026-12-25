@@ -28,8 +28,8 @@ async function main() {
   const staticDir = fileURLToPath(new URL(runningTs ? '../../dist/web/' : '../../web/', import.meta.url));
   const serveStatic = existsSync(staticDir);
 
-  const mailer = trackMail(pool, createMailer(config), config.smtpUrl ? 'SMTP' : 'Preview');
-  const stopReminders = config.smtpUrl ? startReminders(pool, mailer, config.appUrl) : undefined;
+  const mailer = trackMail(pool, createMailer(config), config.gmail ? 'Gmail' : config.smtpUrl ? 'SMTP' : 'Preview');
+  const stopReminders = config.gmail || config.smtpUrl ? startReminders(pool, mailer, config.appUrl) : undefined;
   const app = createApp({ pool, config, mailer, staticDir: serveStatic ? staticDir : null });
   const server = app.listen(config.port, () => {
     console.log(

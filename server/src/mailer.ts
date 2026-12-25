@@ -1,3 +1,4 @@
+import { OAuth2Client } from 'google-auth-library';
 import nodemailer from 'nodemailer';
 import type { Config } from './config.js';
 
@@ -15,13 +16,36 @@ export interface Mailer {
   send(mail: Mail): Promise<void>;
 }
 
-/**
- * Real mailer chosen from config:
- *  - SMTP_URL set → nodemailer SMTP transport.
- *  - dev without SMTP → print the whole mail (including the link) to the console.
- *  - production without SMTP → fail closed.
- */
-export function createMailer(config: Pick<Config, 'smtpUrl' | 'mailFrom' | 'isProduction'>): Mailer {
+export function gmailMailer(from: string, accessToken: () => Promise<string>): Mailer {
+  const mime = nodemailer.createTransport({ streamTransport: true, buffer: true, newline: 'windows' });
+  return {
+    async send(mail) {
+      const message = await mime.sendMail({
+        from, to: { name: '', address: mail.to }, subject: mail.subject, text: mail.text,
+      });
+      const result = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + await accessToken(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ raw: message.message.toString('base64url') }),
+        signal: AbortSignal.timeout(15000),
+        redirect: 'error',
+      });
+      await result.body?.cancel();
+      if (!result.ok) throw new Error('Gmail rejected the message');
+    },
+  };
+}
+
+export function createMailer(config: Pick<Config, 'gmail' | 'smtpUrl' | 'mailFrom' | 'isProduction'>): Mailer {
+  if (config.gmail) {
+    const client = new OAuth2Client(config.gmail.clientId, config.gmail.clientSecret);
+    client.setCredentials({ refresh_token: config.gmail.refreshToken });
+    return gmailMailer(config.mailFrom, async () => {
+      const { token } = await client.getAccessToken();
+      if (!token) throw new Error('Gmail authorization failed');
+      return token;
+    });
+  }
   if (config.smtpUrl) {
     const url = new URL(config.smtpUrl);
     if (config.isProduction) {
