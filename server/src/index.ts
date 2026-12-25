@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { createApp } from './app.js';
 import { ConfigError, loadConfig } from './config.js';
 import { createPool } from './db.js';
-import { createMailer } from './mailer.js';
+import { createMailer, trackMail } from './mailer.js';
 import { runMigrations } from './migrate.js';
 
 async function main() {
@@ -28,7 +28,7 @@ async function main() {
   const staticDir = fileURLToPath(new URL(runningTs ? '../../dist/web/' : '../../web/', import.meta.url));
   const serveStatic = existsSync(staticDir);
 
-  const mailer = createMailer(config);
+  const mailer = trackMail(pool, createMailer(config), config.smtpUrl ? 'SMTP' : 'Preview');
   const stopReminders = config.smtpUrl ? startReminders(pool, mailer, config.appUrl) : undefined;
   const app = createApp({ pool, config, mailer, staticDir: serveStatic ? staticDir : null });
   const server = app.listen(config.port, () => {

@@ -46,3 +46,29 @@ export function createMailer(config: Pick<Config, 'smtpUrl' | 'mailFrom' | 'isPr
     },
   };
 }
+
+// Record only the envelope and outcome. Never store sign-in links or provider errors.
+export function trackMail(pool: import('./db.js').Pool, mailer: Mailer, transport: 'SMTP' | 'Gmail' | 'Preview'): Mailer {
+  return {
+    async send(mail) {
+      const result = await pool.query(
+        "INSERT INTO mail_history (recipient, kind, transport, status) VALUES ($1,$2,$3,'Sending') RETURNING id",
+        [mail.to, mail.kind, transport],
+      );
+      const update = async (status: string) => {
+        try {
+          await pool.query('UPDATE mail_history SET status=$1 WHERE id=$2', [status, result.rows[0].id]);
+        } catch {
+          console.error('[mail] History update failed');
+        }
+      };
+      try {
+        await mailer.send(mail);
+      } catch (error) {
+        await update('Failed');
+        throw error;
+      }
+      await update(transport === 'Preview' ? 'Preview' : 'Accepted');
+    },
+  };
+}
