@@ -31,7 +31,7 @@ async function main() {
   const mailer = trackMail(pool, createMailer(config), config.gmail ? 'Gmail' : config.smtpUrl ? 'SMTP' : 'Preview');
   const stopReminders = config.gmail || config.smtpUrl ? startReminders(pool, mailer, config.appUrl) : undefined;
   const app = createApp({ pool, config, mailer, staticDir: serveStatic ? staticDir : null });
-  const server = app.listen(config.port, () => {
+  const server = app.listen(config.port, config.isProduction ? '0.0.0.0' : '127.0.0.1', () => {
     console.log(
       `[server] listening on :${config.port} (${config.isProduction ? 'production' : 'development'})` +
         (serveStatic ? ', serving SPA' : ', API only'),

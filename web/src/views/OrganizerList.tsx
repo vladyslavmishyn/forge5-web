@@ -7,7 +7,7 @@ export interface Overview {
   mail: { id: number; recipient: string; kind: 'confirm' | 'signin' | 'reminder'; status: string; transport: string; createdAt: string }[];
 }
 
-const kinds = { confirm: 'Confirmation', signin: 'Sign-in link', reminder: 'Event reminder' };
+const kinds = { test: 'Delivery test', confirm: 'Confirmation', signin: 'Sign-in link', reminder: 'Event reminder' };
 const date = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 export function OrganizerList({ data, tab }: { data: Overview; tab: 'Registrations' | 'Teams' | 'Email' }) {

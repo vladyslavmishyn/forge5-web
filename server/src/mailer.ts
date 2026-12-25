@@ -7,7 +7,7 @@ export interface Mail {
   subject: string;
   text: string;
   /** What the mail is for — lets tests and logs distinguish mails without parsing text. */
-  kind: 'signin' | 'confirm' | 'reminder';
+  kind: 'signin' | 'confirm' | 'reminder' | 'test';
   /** The portal or sign-in link contained in the text. */
   link: string;
 }
