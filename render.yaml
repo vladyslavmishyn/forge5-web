@@ -1,6 +1,6 @@
 # One-click deploy on Render: New → Blueprint → point at this repo.
-# After the first deploy set APP_URL to the service URL (e.g. https://forge5.onrender.com) and,
-# for real emails, SMTP_URL + MAIL_FROM. ADMIN_PASSWORD is generated — read it in the dashboard.
+# Before deployment set APP_URL to the service URL (e.g. https://forge5.onrender.com) and,
+# Gmail OAuth variables + MAIL_FROM. ADMIN_PASSWORD is generated — read it in the dashboard.
 services:
   - type: web
     name: forge5
@@ -26,12 +26,14 @@ services:
         sync: false
       - key: ADMIN_PASSWORD
         generateValue: true
-      - key: SMTP_URL
+      - key: GMAIL_CLIENT_ID
+        sync: false
+      - key: GMAIL_CLIENT_SECRET
+        sync: false
+      - key: GMAIL_REFRESH_TOKEN
         sync: false
       - key: MAIL_FROM
         sync: false
-      - key: ALLOWED_EMAIL_DOMAINS
-        value: .edu
 
 databases:
   - name: forge5-db

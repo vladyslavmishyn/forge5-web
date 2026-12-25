@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { MAX_VOTES, type Phase } from '../../../shared/constants';
+import { MAX_VOTES, TEAM_CAP_MIN, type Phase } from '../../../shared/constants';
 import { api, errMsg, type AppState, type Me } from '../api';
 import { Msg } from '../components/Msg';
 import { useFlash } from '../useFlash';
@@ -22,7 +22,8 @@ export function Vote({ on, state, me, selection, setSelection, refresh, goRegist
   const user = me.user;
   const voted = !!user?.hasVoted;
   const myTeam = user?.projectId ?? null;
-  const existing = new Set(state.projects.map((p) => p.id));
+  const eligible = state.projects.filter((p) => p.members.length >= TEAM_CAP_MIN);
+  const existing = new Set(eligible.map((p) => p.id));
   const picks = voted ? user!.votes : selection.filter((id) => existing.has(id));
   const needsVerify = !!user && me.verificationRequired && !user.emailVerified;
 
@@ -76,7 +77,7 @@ export function Vote({ on, state, me, selection, setSelection, refresh, goRegist
     <section className={'view' + (on ? ' on' : '')} id="v-vote">
       <div className="sec-h">
         <h2>Peer vote</h2>
-        <p>Three votes each, cast during the second networking session. You cannot vote for your own team.</p>
+        <p>Three votes each, cast during the second networking session. Only teams with at least two confirmed members qualify. You cannot vote for your own team.</p>
       </div>
       <div id="voteLocked" className="locked" style={{ display: voteOn ? 'none' : 'block' }}>
         <div className="lk">🔒</div>
@@ -104,7 +105,7 @@ export function Vote({ on, state, me, selection, setSelection, refresh, goRegist
         </div>
         <Msg id="voteMsg" state={msg} />
         <div className="vgrid" id="voteGrid">
-          {state.projects.map((p) => {
+          {eligible.map((p) => {
             const own = p.id === myTeam;
             const sel = picks.includes(p.id);
             return (

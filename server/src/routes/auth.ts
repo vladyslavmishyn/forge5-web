@@ -1,7 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { EMAIL_RE, INSTITUTIONS, SKILLS } from '../../../shared/constants.js';
-import { emailDomainAllowed } from '../config.js';
+import { normalizeEmail, INSTITUTIONS, SKILLS } from '../../../shared/constants.js';
 import { withTx } from '../db.js';
 import { bad, conflict, hashToken, newToken, parse, text } from '../http.js';
 import type { Mail } from '../mailer.js';
@@ -12,14 +11,7 @@ import { meBody } from './public.js';
 const SIGNIN_TTL_S = 20 * 60;
 const CONFIRM_TTL_S = 48 * 3600;
 
-// Validate BEFORE lower-casing: EMAIL_RE admits printable ASCII only, so no control characters
-// (Postgres rejects NUL) and no non-ASCII letters whose JS/Postgres lower-casing could disagree.
-const emailSchema = z
-  .string()
-  .trim()
-  .max(254)
-  .refine((s) => EMAIL_RE.test(s), { message: 'invalid email' })
-  .transform((s) => s.toLowerCase());
+const emailSchema = z.string().max(254).transform(normalizeEmail).pipe(z.string());
 
 const registerSchema = z
   .object({
@@ -35,20 +27,18 @@ const registerSchema = z
     diet: z.union([text(0, 120), z.null()]).optional(),
     aiPolicy: z.literal(true),
     waiver: z.literal(true),
-    wantsTeam: z.boolean().default(false),
   })
   .strict();
 
 const REGISTER_MSG: Record<string, string> = {
   name: 'Enter your full name (up to 80 characters, no special control characters).',
-  email: 'Enter a valid college email address (plain letters, digits and symbols only).',
+  email: 'Enter a valid email address.',
   college: 'Pick your institution from the list.',
   major: 'Major / field must be at most 80 characters.',
   skills: 'Pick skills from the list only.',
   diet: 'Dietary needs must be at most 120 characters.',
   aiPolicy: 'You need to accept the AI credit policy and the waiver.',
   waiver: 'You need to accept the AI credit policy and the waiver.',
-  wantsTeam: 'Invalid “Place me on a team” value.',
 };
 
 const RULES_TEXT = `THE RULES (full text)
@@ -65,7 +55,7 @@ const RULES_TEXT = `THE RULES (full text)
 5. By registering you accepted the event waiver and agreed to photographs during the
    closing session.
 
-Schedule: one Saturday, 9:00 a.m. to 6:00 p.m., Chalmers Library 330.`;
+Schedule: Saturday, February 20, 2027, 9:00 a.m. to 6:00 p.m. Eastern.`;
 
 export function authRoutes({ pool, sessions, config, mailer, limiters, stateCache }: Deps): Router {
   const r = Router();
@@ -98,11 +88,6 @@ export function authRoutes({ pool, sessions, config, mailer, limiters, stateCach
       throw conflict('You are already registered and signed in. Use “Register someone else” to sign out first.');
     }
     const body = parse(registerSchema, req.body, REGISTER_MSG);
-    if (!emailDomainAllowed(config, body.email)) {
-      throw bad(
-        `Use your college email address (${config.allowedEmailDomains.join(', ')}).`,
-      );
-    }
     const major = body.major?.trim() || 'Undeclared';
     const diet = body.diet?.trim() ?? '';
 
@@ -110,11 +95,11 @@ export function authRoutes({ pool, sessions, config, mailer, limiters, stateCach
       const phase = await getPhase(c, 'FOR SHARE');
       requirePhase(phase, ['reg', 'build'], 'Registration is closed.');
       const ins = await c.query<{ id: number }>(
-        `INSERT INTO users (name, email, college, major, skills, diet, wants_team, accepted_ai_policy, accepted_waiver)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, true, true)
+        `INSERT INTO users (name, email, college, major, skills, diet, accepted_ai_policy, accepted_waiver)
+         VALUES ($1, $2, $3, $4, $5, $6, true, true)
          ON CONFLICT (email) DO NOTHING
          RETURNING id`,
-        [body.name, body.email, body.college, major, body.skills, diet, body.wantsTeam],
+        [body.name, body.email, body.college, major, body.skills, diet],
       );
       const id = ins.rows[0]?.id;
       if (!id) throw conflict('This email is already registered. Use “Email me a sign-in link” below.');
@@ -131,14 +116,14 @@ export function authRoutes({ pool, sessions, config, mailer, limiters, stateCach
       link: url,
       subject: 'Forge5: confirm your registration',
       text:
-        `Hi ${body.name},\n\nYou're registered for Forge5.\n\n` +
+        `Hello,\n\nYou're registered for Forge5.\n\n` +
         `Confirm your email with the link below. It also signs you in on any device and expires in 48 hours:\n${url}\n\n` +
         `${RULES_TEXT}\n\nIf you did not register, you can ignore this email.\n`,
     });
     void sessions.sweep();
 
     const row = await sessions.userById(result.id);
-    res.status(201).json(await meBody(pool, row, await sessions.isAdmin(req, res), config.requireVerifiedEmailToVote));
+    res.status(201).json(await meBody(pool, row, await sessions.isAdmin(req, res)));
   });
 
   r.post('/auth/link', limiters.authLink, async (req, res) => {
@@ -182,23 +167,36 @@ export function authRoutes({ pool, sessions, config, mailer, limiters, stateCach
       'That sign-in link is invalid or has expired. Request a new one.',
     );
     const userId = await withTx(pool, async (c) => {
-      const t = await c.query<{ user_id: number }>(
-        `UPDATE login_tokens SET used_at = now()
-          WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
-          RETURNING user_id`,
-        [hashToken(token)],
+      // Lock the account first so concurrent redemptions cannot both win.
+      const tokenHash = hashToken(token);
+      const account = await c.query<{ id: number }>(
+        `SELECT u.id FROM users u JOIN login_tokens t ON t.user_id = u.id
+          WHERE t.token_hash = $1 AND t.used_at IS NULL AND t.expires_at > now()
+          FOR UPDATE OF u`,
+        [tokenHash],
       );
-      const id = t.rows[0]?.user_id;
+      const id = account.rows[0]?.id;
       if (!id) throw bad('That sign-in link is invalid or has expired. Request a new one.');
+      const used = await c.query(
+        `UPDATE login_tokens SET used_at = now()
+          WHERE user_id = $1 AND used_at IS NULL AND expires_at > now()
+          RETURNING token_hash`,
+        [id],
+      );
+      if (!used.rows.some((row) => row.token_hash === tokenHash)) {
+        throw bad('That sign-in link is invalid or has expired. Request a new one.');
+      }
       await c.query('UPDATE users SET email_verified_at = COALESCE(email_verified_at, now()) WHERE id = $1', [id]);
+      // An unverified registration cookie must never inherit the mailbox owner's privileges.
+      await c.query('DELETE FROM sessions WHERE user_id = $1', [id]);
+      await sessions.endUserSession(req, res, c);
+      await sessions.startUserSession(res, id, c);
       return id;
     });
-    // Replace any existing user session in this browser.
-    await sessions.endUserSession(req, res);
-    await sessions.startUserSession(res, userId);
+    stateCache.invalidate();
     void sessions.sweep();
     const row = await sessions.userById(userId);
-    res.json(await meBody(pool, row, await sessions.isAdmin(req, res), config.requireVerifiedEmailToVote));
+    res.json(await meBody(pool, row, await sessions.isAdmin(req, res)));
   });
 
   r.post('/auth/logout', async (req, res) => {

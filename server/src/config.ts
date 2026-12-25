@@ -13,10 +13,8 @@ export interface Config {
   /** null when admin sign-in is disabled. */
   adminPassword: string | null;
   smtpUrl: string | null;
+  gmail: { clientId: string; clientSecret: string; refreshToken: string } | null;
   mailFrom: string;
-  /** Lower-cased domain suffixes; empty = any domain allowed. */
-  allowedEmailDomains: string[];
-  requireVerifiedEmailToVote: boolean;
 }
 
 export class ConfigError extends Error {}
@@ -36,9 +34,10 @@ const envSchema = z.object({
   TRUST_PROXY: z.coerce.number().int().min(0).max(10).default(0),
   ADMIN_PASSWORD: z.string().optional(),
   SMTP_URL: z.string().optional(),
+  GMAIL_CLIENT_ID: z.string().trim().optional(),
+  GMAIL_CLIENT_SECRET: z.string().trim().optional(),
+  GMAIL_REFRESH_TOKEN: z.string().trim().optional(),
   MAIL_FROM: z.string().optional(),
-  ALLOWED_EMAIL_DOMAINS: z.string().optional(),
-  REQUIRE_VERIFIED_EMAIL_TO_VOTE: boolish.optional(),
 });
 
 export interface ConfigWarnings {
@@ -71,7 +70,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     throw new ConfigError(`APP_URL must be an absolute http(s) URL, got "${rawAppUrl}"`);
   }
   if (isProduction && !appOrigin.startsWith('https://')) {
-    warnings.push('APP_URL is not https — secure cookies will not be sent over plain http.');
+    throw new ConfigError('Production APP_URL must use HTTPS.');
   }
   const allowedOrigins = [appOrigin];
   if (!isProduction) {
@@ -85,34 +84,28 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   if (!adminPassword) {
     adminPassword = null;
     warnings.push('ADMIN_PASSWORD is not set — admin sign-in is disabled.');
-  } else if (adminPassword.length < 16) {
-    if (isProduction) throw new ConfigError('ADMIN_PASSWORD must be at least 16 characters in production.');
+  } else if (adminPassword.length < 16 || adminPassword === 'change-me-to-a-long-random-string') {
+    if (isProduction) throw new ConfigError('ADMIN_PASSWORD must be at least 16 characters in production and cannot be the sample password.');
     adminPassword = null;
-    warnings.push('ADMIN_PASSWORD is shorter than 16 characters — admin sign-in is disabled.');
+    warnings.push('ADMIN_PASSWORD is too short or uses the sample value — admin sign-in is disabled.');
   }
 
   const smtpUrl = e.SMTP_URL?.trim() || null;
-  let requireVerifiedEmailToVote = e.REQUIRE_VERIFIED_EMAIL_TO_VOTE ?? Boolean(smtpUrl);
-  if (!smtpUrl) {
-    if (isProduction) {
-      warnings.push(
-        'SMTP_URL is not set — sign-in and confirmation emails are DISABLED. Returning users cannot get ' +
-          'sign-in links and emails cannot be verified. Set SMTP_URL (and MAIL_FROM) before the event.',
-      );
-      if (requireVerifiedEmailToVote) {
-        warnings.push('REQUIRE_VERIFIED_EMAIL_TO_VOTE ignored: emails cannot be verified without SMTP_URL.');
-        requireVerifiedEmailToVote = false;
-      }
-    } else {
-      warnings.push('SMTP_URL is not set — emails will be printed to this console (dev only).');
-    }
+  const { GMAIL_CLIENT_ID: clientId, GMAIL_CLIENT_SECRET: clientSecret, GMAIL_REFRESH_TOKEN: refreshToken } = e;
+  const gmail = clientId && clientSecret && refreshToken ? { clientId, clientSecret, refreshToken } : null;
+  if ((clientId || clientSecret || refreshToken) && !gmail) {
+    throw new ConfigError('Gmail requires GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET and GMAIL_REFRESH_TOKEN.');
   }
-
-  const domainsRaw = e.ALLOWED_EMAIL_DOMAINS ?? '.edu';
-  const allowedEmailDomains = domainsRaw
-    .split(',')
-    .map((s) => s.trim().toLowerCase())
-    .filter(Boolean);
+  if (gmail && (smtpUrl || !e.MAIL_FROM?.trim())) {
+    throw new ConfigError('Set MAIL_FROM and remove SMTP_URL when using Gmail.');
+  }
+  if (isProduction && ((!gmail && !smtpUrl) || !e.MAIL_FROM?.trim())) {
+    throw new ConfigError('Production requires Gmail OAuth or SMTP_URL, plus MAIL_FROM.');
+  }
+  if (smtpUrl && (!z.url({ protocol: /^smtps?$/ }).safeParse(smtpUrl).success || !new URL(smtpUrl).hostname)) {
+    throw new ConfigError('SMTP_URL must be an SMTP or SMTPS URL.');
+  }
+  if (!smtpUrl && !gmail) warnings.push('Development email links will be printed to the console.');
 
   return {
     databaseUrl: e.DATABASE_URL,
@@ -124,21 +117,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     trustProxy: e.TRUST_PROXY,
     adminPassword,
     smtpUrl,
+    gmail,
     mailFrom: e.MAIL_FROM?.trim() || 'Forge5 <no-reply@localhost>',
-    allowedEmailDomains,
-    requireVerifiedEmailToVote,
     warnings,
   };
-}
-
-/** True if the email's domain matches one of the allowed suffixes (or no restriction is configured). */
-export function emailDomainAllowed(config: Pick<Config, 'allowedEmailDomains'>, email: string): boolean {
-  if (config.allowedEmailDomains.length === 0) return true;
-  const domain = email.slice(email.lastIndexOf('@') + 1).toLowerCase();
-  return config.allowedEmailDomains.some((s) => {
-    const bare = s.replace(/^\.+/, '');
-    if (!bare) return false;
-    if (s.startsWith('.')) return domain.endsWith('.' + bare) || domain === bare;
-    return domain === bare || domain.endsWith('.' + bare);
-  });
 }

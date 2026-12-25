@@ -137,7 +137,6 @@ export async function startApp(env: Record<string, string | undefined> = {}): Pr
     DATABASE_URL: TEST_DB,
     APP_URL,
     ADMIN_PASSWORD,
-    ALLOWED_EMAIL_DOMAINS: '.edu',
     ...env,
   });
   const mails: Mail[] = [];
@@ -206,7 +205,7 @@ export async function seedUser(app: TestApp, u: SeedUser = {}): Promise<{ id: nu
       u.skills ?? [],
       u.diet ?? '',
       u.wantsTeam ?? false,
-      u.verified ? new Date() : null,
+      u.verified === false ? null : new Date(),
     ],
   );
   const id = Number(r.rows[0]!.id);
@@ -243,7 +242,6 @@ export const validRegistration = (over: Record<string, unknown> = {}) => ({
   diet: 'vegan',
   aiPolicy: true,
   waiver: true,
-  wantsTeam: true,
   ...over,
 });
 

@@ -19,6 +19,10 @@
 }
 *{box-sizing:border-box;margin:0;padding:0}
 html{scroll-behavior:smooth}
+@media screen{
+  #root{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh}
+  #root>main{flex:1 0 auto}
+}
 body{
   font-family:'Archivo','Helvetica Neue',Helvetica,Arial,sans-serif;
   background:var(--paper);
@@ -74,7 +78,7 @@ nav button[aria-selected="true"] .badge{background:var(--purple)}
 @keyframes slide{from{transform:translateX(0)}to{transform:translateX(-50%)}}
 
 /* -------------------------------------------------------------- generic */
-main{padding:26px 0 70px}
+main{padding:26px 0 70px;overflow-wrap:anywhere}
 .view{display:none}
 .view.on{display:block;animation:pop .18s ease-out}
 @keyframes pop{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:none}}
@@ -130,7 +134,7 @@ textarea{resize:vertical;min-height:74px}
 .msg.bad{background:var(--red);color:#fff;display:block}
 
 /* ------------------------------------------------------------- projects */
-.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:18px}
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(330px,100%),1fr));gap:18px}
 .proj{background:var(--white);border:var(--bd);box-shadow:var(--sh);padding:0;display:flex;flex-direction:column;
   transition:transform .09s,box-shadow .09s}
 .proj:hover{transform:translate(-3px,-3px);box-shadow:var(--sh-lg)}
@@ -173,7 +177,7 @@ textarea{resize:vertical;min-height:74px}
 .cart .c-l em{font-style:normal;color:var(--lime)}
 
 /* ----------------------------------------------------------------- vote */
-.vgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:16px}
+.vgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(290px,100%),1fr));gap:16px}
 .vcard{background:var(--white);border:var(--bd);box-shadow:var(--sh);padding:15px;cursor:pointer;
   transition:transform .09s,box-shadow .09s}
 .vcard:hover{transform:translate(-3px,-3px);box-shadow:var(--sh-lg)}
@@ -244,3 +248,8 @@ input[type=password]{
   .card{box-shadow:none}
   .pick{break-inside:avoid}
 }
+.resend-help{font-size:13px;font-weight:600;margin-bottom:12px}
+.organizer-row .rt{overflow-wrap:anywhere}
+.organizer-row .tag{background:var(--lime)}
+.organizer-row [data-status="Failed"]{background:var(--sunset)}
+.organizer-row [data-status="Pending"],.organizer-row [data-status="Sending"],.organizer-row [data-status="Unknown"]{background:var(--white)}

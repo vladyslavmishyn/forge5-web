@@ -34,7 +34,7 @@ export const INSTITUTIONS: readonly string[] = [
   'Oberlin College',
   'Ohio Wesleyan University',
   'The College of Wooster',
-  'Other Ohio institution',
+  'Other institution',
 ];
 
 export const MAX_VOTES = 3;
@@ -46,8 +46,29 @@ export function projectCode(id: number): string {
   return 'P-' + String(id).padStart(2, '0');
 }
 
-/**
- * Printable ASCII only (0x21-0x7E, no spaces, no control characters), exactly one "@", a dot in the domain.
- * ASCII-only also keeps JS toLowerCase() and Postgres lower() in agreement.
- */
-export const EMAIL_RE = /^[\x21-\x3f\x41-\x7e]+@[\x21-\x3f\x41-\x7e]+\.[\x21-\x3f\x41-\x7e]+$/;
+// Accept a single mailbox, including quoted local parts and international domains.
+// The SMTP envelope must contain one recipient even when the local part contains punctuation.
+const atom = /^[a-z0-9!#$%&'*+/=?^_`{|}~\p{L}\p{M}\p{N}\p{S}-]+$/iu;
+const quoted = /^"(?:[^"\\]|\\[ -~])*"$/u;
+const dnsName = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
+const encoder = new TextEncoder();
+
+export function normalizeEmail(value: string): string | null {
+  if (/[\p{C}\p{Zl}\p{Zp}]/u.test(value)) return null;
+  const raw = value.trim();
+  const at = raw.lastIndexOf('@');
+  if (at <= 0) return null;
+  const local = raw.slice(0, at).toLowerCase();
+  const domain = raw.slice(at + 1);
+  if (encoder.encode(local).length > 64) return null;
+  if (!quoted.test(local) && (/[<>]/.test(local) || !local.split('.').every((part) => atom.test(part)))) return null;
+  // Restrict URL input to domain characters so paths, credentials and ports cannot be dropped.
+  if (!/^[\p{L}\p{M}\p{N}.-]+$/u.test(domain)) return null;
+  try {
+    const host = new URL('https://' + domain).hostname;
+    const address = local + '@' + host;
+    return dnsName.test(host) && encoder.encode(address).length <= 254 ? address : null;
+  } catch {
+    return null;
+  }
+}

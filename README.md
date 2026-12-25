@@ -20,7 +20,7 @@ npm run dev                     # API on :3000 (tsx watch) + Vite on :5173 (prox
 npm run seed:demo               # optional: the six demo projects from the mock
 ```
 
-Open http://localhost:5173. Without `SMTP_URL`, emails — including sign-in links — are printed to the
+Open http://localhost:5173. Without Gmail OAuth or `SMTP_URL`, emails — including sign-in links — are printed to the
 API console in development.
 
 | Script | What it does |
@@ -40,23 +40,18 @@ a transaction under a Postgres advisory lock and recorded in `schema_migrations`
 | Variable | Required | Default | Notes |
 |---|---|---|---|
 | `DATABASE_URL` | yes | — | `postgres://user:pass@host:5432/db` |
-| `DATABASE_SSL` | no | `false` | `true` → TLS without certificate verification (managed Postgres) |
+| `DATABASE_SSL` | no | `false` | `true` → TLS with certificate verification |
 | `PORT` | no | `3000` | |
-| `NODE_ENV` | no | — | `production` enables secure cookies, HSTS, redacted mailer, stricter checks |
+| `NODE_ENV` | no | — | `production` enables secure cookies, HSTS, required email configuration, stricter checks |
 | `APP_URL` | prod | `http://localhost:5173` in dev | Public origin; used for email links and the CSRF Origin check |
 | `TRUST_PROXY` | no | `0` | Reverse-proxy hops (Render/Heroku/nginx: `1`) so rate limits see the real client IP |
 | `ADMIN_PASSWORD` | no | — | ≥ 16 chars. Unset/short → admin sign-in disabled (production refuses a short one) |
-| `SMTP_URL` | no | — | nodemailer URL, e.g. `smtps://user:pass@smtp.example.com:465` |
-| `MAIL_FROM` | no | `Forge5 <no-reply@localhost>` | From header |
-| `ALLOWED_EMAIL_DOMAINS` | no | `.edu` | Comma-separated domain suffixes allowed to register; empty = any |
-| `REQUIRE_VERIFIED_EMAIL_TO_VOTE` | no | `true` if `SMTP_URL` set, else `false` | Voters must have clicked their email link |
-
-Without `SMTP_URL` in production nothing is emailed (the log says "email disabled, would send to &lt;redacted&gt;"),
-so returning users cannot get sign-in links — configure SMTP for a real event.
+| `SMTP_URL` | alternative to Gmail | — | nodemailer URL, e.g. `smtps://user:pass@smtp.example.com:465` |
+| `MAIL_FROM` | prod | `Forge5 <no-reply@localhost>` | From header |
 
 ## How sign-in works
 
-Email addresses must be plain printable ASCII — internationalized addresses (non-ASCII characters) are rejected by design.
+Any email domain is welcome. Use a single email address without a display name.
 
 There are no passwords for students. Registering creates the account and signs that browser in (30-day
 session cookie). The confirmation email contains the rules and a link `APP_URL/signin#token=…` (valid 48 h)
@@ -64,7 +59,11 @@ that confirms the email and signs in on any device. "Email me a sign-in link" se
 link. The token lives in the URL fragment, so it never reaches server logs or `Referer`; the page redeems it
 with a POST (mail scanners that prefetch GET links cannot burn it).
 
+Only confirmed accounts can manage teams, request equipment or vote. Recover access by requesting a new sign-in link. Redeeming a link ends previous sessions and invalidates older links. Production requires HTTPS, MAIL_FROM and either [Kenyon Gmail OAuth](docs/kenyon-gmail.md) or SMTP_URL.
+
 ## Admin usage
+
+The organizer desk shows searchable registrations, teams, the latest 200 email attempts and equipment requests. It refreshes every 15 seconds while visible.
 
 1. Go to `/admin` and enter `ADMIN_PASSWORD` (12-hour admin session, separate from any student session).
 2. The header then shows the phase control: **1 · Register → 2 · Build → 3 · Vote → 4 · Results**.
@@ -79,7 +78,7 @@ with a POST (mail scanners that prefetch GET links cannot burn it).
 
 **Render (one click):** New → Blueprint → select this repo. `render.yaml` creates the web service and a
 Postgres database, generates `ADMIN_PASSWORD`, and sets `TRUST_PROXY=1`. Then set `APP_URL` to the
-service's public URL (and `SMTP_URL`/`MAIL_FROM`) and redeploy.
+service's public URL (and Gmail or SMTP settings) and redeploy.
 
 **Docker:**
 
@@ -103,3 +102,14 @@ Put it behind HTTPS (cookies are `Secure` in production). Migrations run on boot
   emails, diet, skills, majors, verification status or votes.
 - Rate limits per IP on the API, registration, sign-in links (also per email), link redemption and admin login.
 - Logs never contain request bodies, cookies, tokens or email addresses (the dev-only console mailer excepted).
+
+## Registration release checks
+
+The event runs February 20, 2027 from 9 a.m. to 6 p.m. Eastern. Solo registrations and recruitment are open. Two confirmed members are required to order equipment, appear on the ballot and rank in results. Return equipment before dropping below two. The team action limit is 30 requests per confirmed account per minute. In-memory limits assume a single Node instance.
+
+With Gmail or SMTP configured, the running API checks every minute for verified attendees during the 24 hours before the event. Each pass claims up to 20 reminders. Failed attempts retry after ten minutes. A crash after mail service acceptance but before PostgreSQL records delivery can cause a duplicate. Verify SMTPUTF8 support for international mailboxes.
+
+1. Use an isolated database whose name ends in `_test`. Set both `DATABASE_URL` and `TEST_DATABASE_URL` to it. The test suite truncates data. Run `npm ci`, `npm run migrate`, `npm run typecheck`, `npm run build` and `npm test`. The SMTP test runs on loopback only.
+2. Run [the restore drill](docs/backup-restore.md). Separately verify managed backup retention, recover a recent snapshot into an isolated database and compare registration and membership counts. Keep workers disconnected from restored data.
+3. Before public registration, test the approved staging build over HTTPS with its own database, SMTP credentials, verified sender and authorized inboxes. Register with a personal address. Check the received confirmation, correct host and date, protected-action rejection before verification, successful redemption and rejected replay. Recover from another browser and check that the first session ends.
+4. In an isolated staging test with only approved synthetic users, invoke `sendReminders` with an injected time inside the window. Confirm inbox delivery for verified users only and no repeat on a second run. Record timestamps and outcomes without tokens, addresses or credentials. Confirm the service can stay awake throughout the delivery window.

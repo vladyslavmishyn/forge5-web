@@ -69,7 +69,7 @@ describe('registration + session cookie', () => {
   });
 
   test('Secure cookie when NODE_ENV=production', async () => {
-    const app = await fresh({ NODE_ENV: 'production', APP_URL: 'https://forge5.example.edu' });
+    const app = await fresh({ NODE_ENV: 'production', APP_URL: 'https://forge5.example.edu', SMTP_URL: 'smtps://smtp.example.org', MAIL_FROM: 'admin@example.org' });
     const c = app.client();
     const r = await c.post('/api/register', validRegistration());
     assert.equal(r.status, 201, r.text);
@@ -106,20 +106,67 @@ describe('registration + session cookie', () => {
     assert.deepEqual(users.rows, [{ email: 'grace.hopper@kenyon.edu' }]);
   });
 
-  test('email domain allowlist', async () => {
+  test('accepts personal and international domains even with a stale allowlist', async () => {
     const app = await fresh({ ALLOWED_EMAIL_DOMAINS: '.edu' });
-    for (const email of ['a@gmail.com', 'a@kenyon.edu.evil.com', 'a@notedu', 'a@kenyon.education']) {
-      const r = await app.client().post('/api/register', validRegistration({ email }));
-      assert.equal(r.status, 400, `${email} -> ${r.status}`);
-      assertCleanError(r);
+    for (const email of ['δοκιμή@example.org', '"two words"@example.net', 'ada+test@gmail.com', 'a@lab.example.co.uk', "o'neil@example.org"]) {
+      const r = await app.client().post('/api/register', validRegistration({ email, college: 'Other institution' }));
+      assert.equal(r.status, 201);
+      assert.equal(app.mails.at(-1)?.to, email);
     }
-    assert.equal((await app.client().post('/api/register', validRegistration({ email: 'a@cs.kenyon.edu' }))).status, 201);
-    const any = await fresh({ ALLOWED_EMAIL_DOMAINS: '' });
-    assert.equal((await any.client().post('/api/register', validRegistration({ email: 'b@gmail.com' }))).status, 201);
-    const specific = await fresh({ ALLOWED_EMAIL_DOMAINS: 'kenyon.edu, denison.edu' });
-    assert.equal((await specific.client().post('/api/register', validRegistration({ email: 'c@oberlin.edu' }))).status, 400);
-    assert.equal((await specific.client().post('/api/register', validRegistration({ email: 'c@denison.edu' }))).status, 201);
-    assert.equal((await specific.client().post('/api/register', validRegistration({ email: 'c@evilkenyon.edu' }))).status, 400);
+    const idn = await app.client().post('/api/register', validRegistration({ email: 'Ada@bücher.example' }));
+    assert.equal(idn.json.user.email, 'ada@xn--bcher-kva.example');
+    for (const email of ['a<b@test.org', 'a@valid.com/path', 'a,b@test.com', 'a..b@test.com', 'a@-bad.org', 'a@bad..org', 'a@local']) {
+      assert.equal((await app.client().post('/api/register', validRegistration({ email }))).status, 400);
+    }
+  });
+
+  test('recovery invalidates previous sessions and outstanding links', async () => {
+    const app = await fresh();
+    const first = app.client();
+    const body = validRegistration();
+    await first.post('/api/register', body);
+    for (const path of ['/projects', '/projects/1/join', '/projects/1/leave', '/equipment/requests', '/ballot']) {
+      assert.equal((await first.post('/api' + path, {})).status, 403);
+    }
+    await app.client().post('/api/auth/link', { email: body.email });
+    const owner = app.client();
+    const redeem = (i: number) => owner.post('/api/auth/redeem', { token: tokenFromLink(app.mails[i]!.link) });
+    assert.equal((await redeem(1)).status, 200);
+    assert.equal((await first.get('/api/me')).json.user, null);
+    assert.equal((await redeem(0)).status, 400);
+    assert.equal((await owner.get('/api/me')).json.user.emailVerified, true);
+  });
+
+  test('concurrent duplicate registrations create one account and one confirmation', async () => {
+    const app = await fresh();
+    const body = validRegistration({ email: 'same@example.org' });
+    const responses = await Promise.all(Array.from({ length: 20 }, () =>
+      app.client().post('/api/register', body)));
+    assert.equal(responses.filter((r) => r.status === 201).length, 1);
+    assert.equal(responses.filter((r) => r.status === 409).length, 19);
+    assert.equal(app.mails.length, 1);
+    const counts = await pool().query(
+      'SELECT (SELECT count(*) FROM users) AS users, (SELECT count(*) FROM sessions) AS sessions, (SELECT count(*) FROM login_tokens) AS tokens',
+    );
+    assert.deepEqual(counts.rows[0], { users: 1, sessions: 1, tokens: 1 });
+  });
+
+  test('racing recovery and confirmation links leave exactly one verified session', async () => {
+    const app = await fresh();
+    const original = app.client();
+    const body = validRegistration();
+    await original.post('/api/register', body);
+    await app.client().post('/api/auth/link', { email: body.email });
+    const browsers = [app.client(), app.client()];
+    const attempts = await Promise.all(browsers.map((browser, i) =>
+      browser.post('/api/auth/redeem', { token: tokenFromLink(app.mails[i]!.link) })));
+    assert.deepEqual(attempts.map((r) => r.status).sort(), [200, 400]);
+    assert.equal((await original.get('/api/me')).json.user, null);
+    for (const [i, browser] of browsers.entries()) {
+      const user = (await browser.get('/api/me')).json.user;
+      assert.equal(user?.emailVerified ?? false, attempts[i]!.status === 200);
+    }
+    assert.equal((await pool().query('SELECT count(*) AS n FROM sessions')).rows[0].n, 1);
   });
 
   test('registration validation', async () => {

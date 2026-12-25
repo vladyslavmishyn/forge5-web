@@ -54,8 +54,15 @@ const ballotSchema = z
   })
   .strict();
 
-export function teamRoutes({ pool, sessions, config, stateCache }: Deps): Router {
+export function teamRoutes({ pool, sessions, limiters, stateCache }: Deps): Router {
   const r = Router();
+
+  // Use the verified account as the write budget, independent of campus NAT.
+  r.use(['/projects', '/equipment/requests', '/ballot'], async (req, res, next) => {
+    if (req.method !== 'POST') return next();
+    await sessions.requireUser(req, res);
+    return limiters.teamWrite(req, res, next);
+  });
 
   // ------------------------------------------------------------- projects
   r.post('/projects', async (req, res) => {
@@ -118,6 +125,13 @@ export function teamRoutes({ pool, sessions, config, stateCache }: Deps): Router
         [user.id, id],
       );
       if (u.rowCount !== 1) throw forbidden('You are not on this team.');
+      const outstanding = await c.query(
+        `SELECT 1 FROM equipment_requests WHERE project_id = $1 AND returned_at IS NULL
+           AND (SELECT count(*) FROM users WHERE project_id = $1 AND email_verified_at IS NOT NULL) < $2
+         LIMIT 1`,
+        [id, TEAM_CAP_MIN],
+      );
+      if (outstanding.rowCount) throw conflict('Return equipment before leaving fewer than two confirmed members.');
       // Delete the project if nobody is left and nothing is checked out (or voted for).
       const del = await c.query(
         `DELETE FROM projects p
@@ -142,11 +156,16 @@ export function teamRoutes({ pool, sessions, config, stateCache }: Deps): Router
     const keys = Object.keys(items).sort();
     const out = await withTx(pool, async (c) => {
       requirePhase(await getPhase(c, 'FOR SHARE'), ['reg', 'build'], 'The equipment desk is closed for new requests.');
-      const me = await c.query<{ project_id: number | null }>('SELECT project_id FROM users WHERE id = $1 FOR SHARE', [
-        user.id,
-      ]);
-      const projectId = me.rows[0]?.project_id;
+      // Join and leave also lock this project before changing membership.
+      const projectId = user.project_id;
       if (!projectId) throw forbidden('Join or post a project first — the desk issues one pick-list per team.');
+      await c.query('SELECT id FROM projects WHERE id = $1 FOR UPDATE', [projectId]);
+      const team = await c.query<{ id: number }>(
+        'SELECT id FROM users WHERE project_id = $1 AND email_verified_at IS NOT NULL',
+        [projectId],
+      );
+      if (!team.rows.some((member) => member.id === user.id)) throw forbidden('You are no longer on this team.');
+      if (team.rows.length < TEAM_CAP_MIN) throw forbidden('Equipment requires at least two confirmed team members.');
       const eq = await c.query<{ key: string; name: string; stock_total: number }>(
         'SELECT key, name, stock_total FROM equipment WHERE key = ANY($1::text[]) ORDER BY key FOR UPDATE',
         [keys],
@@ -196,14 +215,11 @@ export function teamRoutes({ pool, sessions, config, stateCache }: Deps): Router
     if (ids.length !== projectIds.length) throw bad('Each project can get only one of your votes.');
     await withTx(pool, async (c) => {
       requirePhase(await getPhase(c, 'FOR SHARE'), ['vote'], 'Voting is not open.');
-      const me = await c.query<{ project_id: number | null; email_verified_at: Date | null }>(
-        'SELECT project_id, email_verified_at FROM users WHERE id = $1 FOR SHARE',
+      const me = await c.query<{ project_id: number | null }>(
+        'SELECT project_id FROM users WHERE id = $1 FOR SHARE',
         [user.id],
       );
       const row = me.rows[0]!;
-      if (config.requireVerifiedEmailToVote && !row.email_verified_at) {
-        throw forbidden('Confirm your email first — use the link we sent you.');
-      }
       if (row.project_id !== null && ids.includes(row.project_id)) {
         throw forbidden('You cannot vote for your own team.');
       }
@@ -211,6 +227,12 @@ export function teamRoutes({ pool, sessions, config, stateCache }: Deps): Router
         ids,
       ]);
       if (found.rows[0]!.n !== ids.length) throw notFound('One of those projects no longer exists.');
+      const eligible = await c.query(
+        `SELECT project_id FROM users WHERE project_id = ANY($1::bigint[]) AND email_verified_at IS NOT NULL
+          GROUP BY project_id HAVING count(*) >= $2`,
+        [ids, TEAM_CAP_MIN],
+      );
+      if (eligible.rowCount !== ids.length) throw forbidden('Only teams with at least two confirmed members are eligible.');
       const b = await c.query('INSERT INTO ballots (user_id) VALUES ($1) ON CONFLICT DO NOTHING', [user.id]);
       if (b.rowCount !== 1) throw conflict('You already voted.');
       await c.query(

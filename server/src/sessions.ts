@@ -68,9 +68,9 @@ export class Sessions {
     res.cookie(ADMIN_COOKIE, token, cookieOptions(this.secureCookies, ADMIN_SESSION_MS));
   }
 
-  async endUserSession(req: Request, res: Response): Promise<void> {
+  async endUserSession(req: Request, res: Response, db: Queryable = this.pool): Promise<void> {
     const token = readCookie(req, USER_COOKIE);
-    if (token) await this.pool.query('DELETE FROM sessions WHERE token_hash = $1 AND NOT is_admin', [hashToken(token)]);
+    if (token) await db.query('DELETE FROM sessions WHERE token_hash = $1 AND NOT is_admin', [hashToken(token)]);
     res.clearCookie(USER_COOKIE, cookieOptions(this.secureCookies));
     delete res.locals.user;
   }
@@ -108,6 +108,7 @@ export class Sessions {
   async requireUser(req: Request, res: Response): Promise<UserRow> {
     const u = await this.user(req, res);
     if (!u) throw unauthorized('Register or sign in first.');
+    if (!u.email_verified_at) throw forbidden('Confirm your email first — use the link we sent you.');
     return u;
   }
 

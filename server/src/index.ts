@@ -1,9 +1,10 @@
+import { startReminders } from './reminders.js';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './app.js';
 import { ConfigError, loadConfig } from './config.js';
 import { createPool } from './db.js';
-import { createMailer } from './mailer.js';
+import { createMailer, trackMail } from './mailer.js';
 import { runMigrations } from './migrate.js';
 
 async function main() {
@@ -27,8 +28,10 @@ async function main() {
   const staticDir = fileURLToPath(new URL(runningTs ? '../../dist/web/' : '../../web/', import.meta.url));
   const serveStatic = existsSync(staticDir);
 
-  const app = createApp({ pool, config, mailer: createMailer(config), staticDir: serveStatic ? staticDir : null });
-  const server = app.listen(config.port, () => {
+  const mailer = trackMail(pool, createMailer(config), config.gmail ? 'Gmail' : config.smtpUrl ? 'SMTP' : 'Preview');
+  const stopReminders = config.gmail || config.smtpUrl ? startReminders(pool, mailer, config.appUrl) : undefined;
+  const app = createApp({ pool, config, mailer, staticDir: serveStatic ? staticDir : null });
+  const server = app.listen(config.port, config.isProduction ? '0.0.0.0' : '127.0.0.1', () => {
     console.log(
       `[server] listening on :${config.port} (${config.isProduction ? 'production' : 'development'})` +
         (serveStatic ? ', serving SPA' : ', API only'),
@@ -39,6 +42,7 @@ async function main() {
   const shutdown = (signal: string) => {
     if (closing) return;
     closing = true;
+    stopReminders?.();
     console.log(`[server] ${signal} received, shutting down`);
     const force = setTimeout(() => process.exit(1), 10_000);
     force.unref();

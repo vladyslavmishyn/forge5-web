@@ -140,6 +140,8 @@ export function App() {
 
   // --------------------------------------------------------------- render
   const phase: Phase = state?.phase ?? 'reg';
+  const needsVerification = !!me.user && me.verificationRequired && !me.user.emailVerified;
+  const verificationBlocked = needsVerification && ['proj', 'equip', 'vote'].includes(view);
 
   return (
     <>
@@ -151,6 +153,15 @@ export function App() {
           <Msg id="appMsg" state={msg} />
           {view === 'signin' ? (
             <SignIn onSignedIn={onSignedIn} goRegister={() => navigate('reg', true)} />
+          ) : verificationBlocked ? (
+            <section className="view on">
+              <div className="locked">
+                <div className="lk">✉️</div>
+                <h3>Confirm your email to continue</h3>
+                <p>We sent a confirmation link to {me.user!.email}. Open it to access projects, equipment, and voting. If it’s missing, request a new link from Register.</p>
+                <button type="button" className="btn p" onClick={() => navigate('reg')}>Go to Register</button>
+              </div>
+            </section>
           ) : view === 'admin' ? (
             <Admin isAdmin={me.isAdmin} onAuthChange={refresh} />
           ) : !state ? (

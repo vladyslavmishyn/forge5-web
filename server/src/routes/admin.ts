@@ -46,6 +46,20 @@ export function adminRoutes({ pool, sessions, config, limiters, stateCache }: De
     res.json({ ok: true, phase });
   });
 
+  r.get('/overview', async (_req, res) => {
+    const [people, teams, mail] = await Promise.all([
+      pool.query(`SELECT id, name, email, college, project_id AS "teamId",
+                         email_verified_at IS NOT NULL AS verified, created_at AS "createdAt"
+                    FROM users ORDER BY id DESC`),
+      pool.query('SELECT id, title, cap FROM projects ORDER BY id DESC'),
+      pool.query(`SELECT id, recipient, kind, transport, created_at AS "createdAt",
+                         CASE WHEN status='Sending' AND created_at < now() - interval '10 minutes'
+                              THEN 'Unknown' ELSE status END AS status
+                    FROM mail_history ORDER BY id DESC LIMIT 200`),
+    ]);
+    res.json({ people: people.rows, teams: teams.rows, mail: mail.rows });
+  });
+
   r.get('/requests', async (_req, res) => {
     const rows = await pool.query<{
       id: number;

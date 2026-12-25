@@ -52,6 +52,8 @@ export interface Limiters {
   api: RequestHandler;
   /** Backstop for the (cached, generally exempt) public GET /api/state. */
   state: RequestHandler;
+  health: RequestHandler;
+  teamWrite: RequestHandler;
   register: RequestHandler;
   authLink: RequestHandler;
   authRedeem: RequestHandler;
@@ -84,20 +86,33 @@ export function createLimiters(): Limiters {
   return {
     api: mk(60 * 1000, 1200, undefined, isPublicPoll),
     state: mk(60 * 1000, 3000),
+    health: mk(60 * 1000, 1500),
+    teamWrite: rateLimit({
+      windowMs: 60_000,
+      limit: 30,
+      keyGenerator: (_req, res) => String(res.locals.user.id),
+      standardHeaders: 'draft-7',
+      legacyHeaders: false,
+      message: tooMany('Too many team actions. Try again in a minute.'),
+    }),
     register: mk(10 * 60 * 1000, 200, 'Too many registrations from this network — try again in a few minutes.'),
     authLink: mk(15 * 60 * 1000, 60, 'Too many sign-in link requests — try again in 15 minutes.'),
     authRedeem: mk(15 * 60 * 1000, 100, 'Too many sign-in attempts — try again in 15 minutes.'),
     adminLogin: mk(15 * 60 * 1000, 5, 'Too many admin sign-in attempts — try again in 15 minutes.'),
     emailLinkAllowed(email: string) {
       const now = Date.now();
-      if (perEmail.size > 50_000) {
-        for (const [k, ts] of perEmail) if (ts.every((t) => now - t > EMAIL_WINDOW)) perEmail.delete(k);
+      // Bound memory and avoid scanning all keys for every new address.
+      if (!perEmail.has(email) && perEmail.size >= 50_000) {
+        const oldest = perEmail.keys().next().value!;
+        if (now - perEmail.get(oldest)!.at(-1)! < EMAIL_WINDOW) return false;
+        perEmail.delete(oldest);
       }
       const recent = (perEmail.get(email) ?? []).filter((t) => now - t < EMAIL_WINDOW);
       if (recent.length >= EMAIL_LIMIT) {
         perEmail.set(email, recent);
         return false;
       }
+      perEmail.delete(email);
       recent.push(now);
       perEmail.set(email, recent);
       return true;

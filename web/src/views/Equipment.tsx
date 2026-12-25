@@ -1,3 +1,4 @@
+import { TEAM_CAP_MIN } from '../../../shared/constants';
 import { useState } from 'react';
 import { api, errMsg, type AppState, type Me } from '../api';
 import { Msg } from '../components/Msg';
@@ -33,7 +34,7 @@ export function Equipment({ on, state, me, cart, setCart, refresh }: Props) {
 
   function plus(key: string, name: string, available: number) {
     if (!teamId) {
-      flash('Join or post a project first — the desk issues one pick-list per team.', true);
+      flash('Join a team with two confirmed members first.', true);
       return;
     }
     if ((cart[key] ?? 0) >= available) {
@@ -73,7 +74,7 @@ export function Equipment({ on, state, me, cart, setCart, refresh }: Props) {
         <p>Checked out per team during the first networking session and returned before the closing. Stock is live.</p>
       </div>
       <div className="note">
-        Requests are tied to a team. Join or post a project first, then come back — the desk prints one pick-list per team.
+        Equipment requires at least two confirmed members. Join a team or invite a teammate first.
       </div>
       <Msg id="eqMsg" state={msg} />
       <div className="eq" id="eqGrid">
@@ -101,7 +102,7 @@ export function Equipment({ on, state, me, cart, setCart, refresh }: Props) {
           <em id="cartTeam">{team ? `${team.title} (${team.code})` : 'no team yet'}</em>
         </div>
         <button type="button" className="btn sm" id="btnClearCart" onClick={() => setCart(() => ({}))}>Clear</button>
-        <button type="button" className="btn sm" id="btnSubmitCart" style={{ background: 'var(--lime)' }} onClick={submit}>
+        <button type="button" className="btn sm" id="btnSubmitCart" disabled={!team || team.members.length < TEAM_CAP_MIN} style={{ background: 'var(--lime)' }} onClick={submit}>
           Send to equipment desk
         </button>
       </div>
