@@ -38,6 +38,7 @@ export const INSTITUTIONS: readonly string[] = [
 ];
 
 export const MAX_VOTES = 3;
+export const TEAM_EQUIPMENT_LIMIT = 5;
 export const TEAM_CAP_MIN = 2;
 export const TEAM_CAP_MAX = 5;
 

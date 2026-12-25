@@ -1,6 +1,7 @@
+import { teamEquipment } from '../equipment.js';
 import { Router } from 'express';
 import { z } from 'zod';
-import { FIELD_KEYS, MAX_VOTES, TEAM_CAP_MAX, TEAM_CAP_MIN, projectCode } from '../../../shared/constants.js';
+import { FIELD_KEYS, MAX_VOTES, TEAM_EQUIPMENT_LIMIT, TEAM_CAP_MAX, TEAM_CAP_MIN, projectCode } from '../../../shared/constants.js';
 import { withTx } from '../db.js';
 import { bad, conflict, forbidden, idParam, notFound, paragraph, parse, text } from '../http.js';
 import { getPhase, requirePhase } from '../sessions.js';
@@ -166,6 +167,13 @@ export function teamRoutes({ pool, sessions, limiters, stateCache }: Deps): Rout
       );
       if (!team.rows.some((member) => member.id === user.id)) throw forbidden('You are no longer on this team.');
       if (team.rows.length < TEAM_CAP_MIN) throw forbidden('Equipment requires at least two confirmed team members.');
+      // The project lock serializes requests even when teammates order different items.
+      const held = await teamEquipment(c, projectId);
+      const remaining = Math.max(0, TEAM_EQUIPMENT_LIMIT - held.reduce((sum, item) => sum + item.qty, 0));
+      const total = keys.reduce((s, k) => s + items[k]!, 0);
+      if (total > remaining) {
+        throw conflict(`Teams can hold up to ${TEAM_EQUIPMENT_LIMIT} pieces at once. Your team can request ${remaining} more.`);
+      }
       const eq = await c.query<{ key: string; name: string; stock_total: number }>(
         'SELECT key, name, stock_total FROM equipment WHERE key = ANY($1::text[]) ORDER BY key FOR UPDATE',
         [keys],
@@ -198,7 +206,6 @@ export function teamRoutes({ pool, sessions, limiters, stateCache }: Deps): Rout
          SELECT $1, k, q FROM unnest($2::text[], $3::int[]) AS t(k, q)`,
         [rid, keys, keys.map((k) => items[k]!)],
       );
-      const total = keys.reduce((s, k) => s + items[k]!, 0);
       return { id: rid, total };
     });
     stateCache.invalidate();

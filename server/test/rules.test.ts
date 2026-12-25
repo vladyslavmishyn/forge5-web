@@ -230,13 +230,48 @@ describe('equipment', () => {
     assert.equal(byKey.esp32.available, byKey.esp32.stock - 2);
     const tooMany = await a.client.post('/api/equipment/requests', { items: { mic: 9 } });
     assert.equal(tooMany.status, 409);
-    assert.match(tooMany.json.error, /Microphone/);
+    assert.match(tooMany.json.error, /5 pieces/);
+  });
+
+  test('the five-piece limit is shared across teammates and released on return', async () => {
+    const a = await seedUser(app);
+    const b = await seedUser(app);
+    const other = await seedUser(app);
+    await seedProject({ members: [a.id, b.id] });
+    await seedProject({ members: [other.id, (await seedUser(app)).id] });
+    const path = '/api/equipment/requests';
+    const first = await a.client.post(path, { items: { led: 2, mic: 1 } });
+    assert.equal(first.status, 201);
+    assert.equal((await b.client.post(path, { items: { led: 2 } })).status, 201);
+    const held = async (client: typeof a.client) => (await client.get('/api/me')).json.user.equipment;
+    const items = await held(b.client);
+    assert.deepEqual(items, await held(a.client));
+    assert.deepEqual(items.map((i: { qty: number }) => i.qty).sort(), [1, 4]);
+    assert.deepEqual(await held(other.client), []);
+    assert.equal((await b.client.post(path, { items: { usb: 1 } })).status, 409);
+    assert.equal((await other.client.post(path, { items: { usb: 1 } })).status, 201);
+    await (await app.admin()).post(`/api/admin/requests/${first.json.id}/return`, {});
+    assert.deepEqual((await held(a.client)).map((i: { qty: number }) => i.qty), [2]);
+    assert.equal((await b.client.post(path, { items: { usb: 3 } })).status, 201);
+  });
+
+  test('simultaneous orders for different equipment cannot exceed five pieces', async () => {
+    const a = await seedUser(app);
+    const b = await seedUser(app);
+    await seedProject({ members: [a.id, b.id] });
+    const path = '/api/equipment/requests';
+    const results = await Promise.all([
+      a.client.post(path, { items: { led: 3 } }),
+      b.client.post(path, { items: { mic: 3 } }),
+    ]);
+    assert.deepEqual(results.map(r => r.status).sort(), [201, 409]);
+    assert.equal(await count('SELECT sum(qty) n FROM equipment_request_items'), 3);
   });
 
   test('returning restores availability (idempotent)', async () => {
     const a = await seedUser(app);
     await seedProject({ members: [a.id, (await seedUser(app)).id] });
-    const r = await a.client.post('/api/equipment/requests', { items: { mic: 8 } });
+    const r = await a.client.post('/api/equipment/requests', { items: { mic: 5 } });
     assert.equal(r.status, 201);
     assert.equal((await a.client.post('/api/equipment/requests', { items: { mic: 1 } })).status, 409);
     const admin = await app.admin();
@@ -245,7 +280,7 @@ describe('equipment', () => {
     assert.equal(x1.status, 200);
     assert.equal(x2.json.returnedAt, x1.json.returnedAt);
     assert.equal((await admin.post('/api/admin/requests/999999/return', {})).status, 404);
-    assert.equal((await a.client.post('/api/equipment/requests', { items: { mic: 8 } })).status, 201);
+    assert.equal((await a.client.post('/api/equipment/requests', { items: { mic: 5 } })).status, 201);
     const list = await admin.get('/api/admin/requests');
     assert.equal(list.json.length, 2);
     assert.ok(list.json.every((q: { projectCode: string; items: unknown[] }) => /^P-/.test(q.projectCode) && q.items.length === 1));

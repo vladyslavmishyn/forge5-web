@@ -1,3 +1,4 @@
+import { teamEquipment } from '../equipment.js';
 import { Router } from 'express';
 import { TEAM_CAP_MIN, projectCode, type Phase } from '../../../shared/constants.js';
 import { forbidden } from '../http.js';
@@ -63,11 +64,12 @@ export async function meBody(
 ) {
   const verificationRequired = true;
   if (!user) return { user: null, isAdmin, verificationRequired };
-  const [ballot, votes] = await Promise.all([
+  const [ballot, votes, equipment] = await Promise.all([
     pool.query('SELECT 1 FROM ballots WHERE user_id = $1', [user.id]),
     pool.query<{ project_id: number }>('SELECT project_id FROM ballot_votes WHERE user_id = $1 ORDER BY project_id', [
       user.id,
     ]),
+    user.project_id && user.email_verified_at ? teamEquipment(pool, user.project_id) : [],
   ]);
   return {
     user: {
@@ -78,6 +80,7 @@ export async function meBody(
       skills: user.skills,
       wantsTeam: user.wants_team,
       projectId: user.project_id,
+      equipment,
       emailVerified: user.email_verified_at !== null,
       hasVoted: (ballot.rowCount ?? 0) > 0,
       votes: votes.rows.map((v) => v.project_id),
