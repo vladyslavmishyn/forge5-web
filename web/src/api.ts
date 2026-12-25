@@ -34,6 +34,7 @@ export interface MeUser {
   skills: string[];
   wantsTeam: boolean;
   projectId: number | null;
+  equipment: { key: string; name: string; qty: number }[];
   emailVerified: boolean;
   hasVoted: boolean;
   votes: number[];

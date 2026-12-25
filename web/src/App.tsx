@@ -94,6 +94,16 @@ export function App() {
     };
   }, [refresh, loadState]);
 
+  // Refresh private reservations when teammates order or the desk records a return.
+  useEffect(() => {
+    if (!me.user?.projectId || (view !== 'equip' && view !== 'proj')) return;
+    void loadMe();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void loadMe();
+    }, POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [view, me.user?.projectId, loadMe]);
+
   // The equipment cart belongs to a team: clear it whenever the user's team (or identity) changes.
   const teamKey = me.user ? `${me.user.email}:${me.user.projectId ?? ''}` : '';
   const prevTeamKey = useRef(teamKey);

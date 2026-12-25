@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { FIELDS } from '../../../shared/constants';
-import { api, ApiError, errMsg, type AppState, type Me, type Project } from '../api';
+import { FIELDS, TEAM_EQUIPMENT_LIMIT } from '../../../shared/constants';
+import { api, ApiError, errMsg, type AppState, type Me, type MeUser, type Project } from '../api';
 import { Msg } from '../components/Msg';
 import { useFlash } from '../useFlash';
 import { colorFor, fieldOf, initials, shortCollege } from '../util';
@@ -202,7 +202,7 @@ export function Projects({ on, state, me, refresh, goRegister, goEquipment }: Pr
           <div className="card"><b>Nothing here yet.</b></div>
         ) : (
           list.map((p) => (
-            <ProjectCard key={p.id} p={p} myTeam={myTeam}
+            <ProjectCard key={p.id} p={p} myTeam={myTeam} equipment={user?.equipment ?? []}
               onJoin={() => join(p)} onLeave={() => leave(p)} onEquipment={goEquipment} />
           ))
         )}
@@ -214,12 +214,14 @@ export function Projects({ on, state, me, refresh, goRegister, goEquipment }: Pr
 function ProjectCard({
   p,
   myTeam,
+  equipment,
   onJoin,
   onLeave,
   onEquipment,
 }: {
   p: Project;
   myTeam: number | null;
+  equipment: MeUser['equipment'];
   onJoin: () => void;
   onLeave: () => void;
   onEquipment: () => void;
@@ -274,6 +276,10 @@ function ProjectCard({
       <div className="foot">
         {isMine ? (
           <>
+            <div className="team-kit">
+              <b>Equipment · {equipment.reduce((sum, item) => sum + item.qty, 0)}/{TEAM_EQUIPMENT_LIMIT}</b>
+              <div>{equipment.map(item => `${item.qty} × ${item.name}`).join(' · ') || 'Nothing reserved yet.'}</div>
+            </div>
             <button type="button" className="btn r sm" onClick={onLeave}>Leave team</button>
             <button type="button" className="btn w sm" onClick={onEquipment}>Equipment →</button>
           </>
