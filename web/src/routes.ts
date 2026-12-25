@@ -1,7 +1,8 @@
-export type View = 'home' | 'reg' | 'proj' | 'equip' | 'vote' | 'results' | 'admin' | 'signin';
+export type View = 'account' | 'home' | 'reg' | 'proj' | 'equip' | 'vote' | 'results' | 'admin' | 'signin';
 
 export const PATHS: Record<View, string> = {
   home: '/',
+  account: '/account',
   reg: '/register',
   proj: '/projects',
   equip: '/equipment',

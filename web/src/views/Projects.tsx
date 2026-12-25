@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { FIELDS } from '../../../shared/constants';
-import { api, errMsg, type AppState, type Me, type Project } from '../api';
+import { api, ApiError, errMsg, type AppState, type Me, type Project } from '../api';
 import { Msg } from '../components/Msg';
 import { useFlash } from '../useFlash';
 import { colorFor, fieldOf, initials, shortCollege } from '../util';
@@ -39,7 +39,6 @@ export function Projects({ on, state, me, refresh, goRegister, goEquipment }: Pr
   async function join(p: Project) {
     if (busy) return;
     if (!user) {
-      flash('Register first — it takes two minutes.', true);
       goRegister();
       return;
     }
@@ -56,7 +55,8 @@ export function Projects({ on, state, me, refresh, goRegister, goEquipment }: Pr
       await api(`/projects/${p.id}/join`, 'POST', {});
       flash(`You joined ${p.title}. Equipment requests are now open for your team.`);
     } catch (err) {
-      flash(errMsg(err), true);
+      if (err instanceof ApiError && err.status === 401) goRegister();
+      else flash(errMsg(err), true);
     } finally {
       setBusy(false);
       await refresh();
@@ -70,7 +70,8 @@ export function Projects({ on, state, me, refresh, goRegister, goEquipment }: Pr
       await api(`/projects/${p.id}/leave`, 'POST', {});
       flash(`You left ${p.title}.`);
     } catch (err) {
-      flash(errMsg(err), true);
+      if (err instanceof ApiError && err.status === 401) goRegister();
+      else flash(errMsg(err), true);
     } finally {
       setBusy(false);
       await refresh();
@@ -80,7 +81,6 @@ export function Projects({ on, state, me, refresh, goRegister, goEquipment }: Pr
   async function createProject() {
     if (busy) return;
     if (!user) {
-      flash('Register first, then post a project.', true);
       goRegister();
       return;
     }
@@ -115,7 +115,8 @@ export function Projects({ on, state, me, refresh, goRegister, goEquipment }: Pr
       setFields({});
       flash(`Project posted as ${res.code}. Other students can now join it.`);
     } catch (err) {
-      flash(errMsg(err), true);
+      if (err instanceof ApiError && err.status === 401) goRegister();
+      else flash(errMsg(err), true);
     } finally {
       setBusy(false);
       await refresh();
@@ -144,13 +145,13 @@ export function Projects({ on, state, me, refresh, goRegister, goEquipment }: Pr
           </button>
         ))}
         <div style={{ flex: 1 }}></div>
-        <button type="button" className="btn r sm" id="btnNewProj" onClick={() => setFormOpen((o) => !o)}>
+        <button type="button" className="btn r sm" id="btnNewProj" onClick={() => user ? setFormOpen((o) => !o) : goRegister()}>
           + Post a project
         </button>
       </div>
 
       <div id="newProjForm" className="card"
-        style={{ display: formOpen ? 'block' : 'none', marginBottom: '20px', background: '#FBFAFF' }}>
+        style={{ display: user && formOpen ? 'block' : 'none', marginBottom: '20px', background: '#FBFAFF' }}>
         <h3 style={{ fontSize: '19px', textTransform: 'uppercase', marginBottom: '13px' }}>Post a project</h3>
         <div className="field">
           <label className="lb" htmlFor="p-title">Title</label>

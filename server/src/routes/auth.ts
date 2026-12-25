@@ -70,7 +70,7 @@ export function authRoutes({ pool, sessions, config, mailer, limiters, stateCach
 
   r.post('/register', limiters.register, async (req, res) => {
     if (await sessions.user(req, res)) {
-      throw conflict('You are already registered and signed in. Use “Register someone else” to sign out first.');
+      throw conflict('You are already registered and signed in. Sign out from My account first.');
     }
     const body = parse(registerSchema, req.body, REGISTER_MSG);
     const major = body.major?.trim() || 'Undeclared';

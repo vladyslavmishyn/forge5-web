@@ -13,11 +13,15 @@ export function Header({
   phase,
   isAdmin,
   onHome,
+  user,
+  onAccount,
   onPhase,
 }: {
   phase: Phase;
   isAdmin: boolean;
   onHome: () => void;
+  user: { name: string; emailVerified: boolean } | null;
+  onAccount: () => void;
   onPhase: (p: Phase) => void;
 }) {
   return (
@@ -55,6 +59,10 @@ export function Header({
           <span className="dot"></span>
           <span id="liveLabel">{PHASE_LABEL[phase]}</span>
         </div>
+        <button className="account-link" onClick={onAccount} type="button">
+          {user ? <><span>{user.emailVerified ? 'Signed in' : 'Signed in · Verify email'}</span>
+            <strong>{user.name}</strong></> : 'Sign in / Register'}
+        </button>
         {isAdmin && (
           <div className="phase-ctl" role="group" aria-label="Event phase">
             {PHASES.map((p) => (
@@ -81,11 +89,13 @@ const TABS: { v: View; label: string }[] = [
 export function Nav({
   view,
   projectCount,
+  signedIn,
   isAdmin,
   onView,
 }: {
   view: View;
   projectCount: number;
+  signedIn: boolean;
   isAdmin: boolean;
   onView: (v: View) => void;
 }) {
@@ -93,7 +103,7 @@ export function Nav({
   return (
     <nav>
       <div className="navin" role="tablist">
-        {tabs.map((t) => (
+        {tabs.map((tab) => tab.v === 'reg' && signedIn ? { v: 'account' as const, label: 'My account' } : tab).map((t) => (
           <button key={t.v} type="button" role="tab" data-v={t.v} aria-selected={view === t.v} onClick={() => onView(t.v)}>
             {t.label}
             {t.v === 'proj' && (

@@ -27,6 +27,7 @@ function initialView(): View {
 }
 
 export function App() {
+  const [projectPrompt, setProjectPrompt] = useState(false);
   const [view, setViewState] = useState<View>(initialView);
   const [state, setState] = useState<AppState | null>(null);
   const [loadError, setLoadError] = useState('');
@@ -37,6 +38,7 @@ export function App() {
 
   // ------------------------------------------------------------- routing
   const navigate = useCallback((v: View, replace = false) => {
+    setProjectPrompt(false);
     const path = PATHS[v];
     if (window.location.pathname !== path) {
       if (replace) history.replaceState(null, '', path);
@@ -47,7 +49,10 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    const onPop = () => setViewState(viewFromPath(window.location.pathname) ?? 'home');
+    const onPop = () => {
+      setProjectPrompt(false);
+      setViewState(viewFromPath(window.location.pathname) ?? 'home');
+    };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
@@ -115,16 +120,19 @@ export function App() {
 
   const signOut = useCallback(async () => {
     await api('/auth/logout', 'POST', {});
+    setMe((current) => ({ ...current, user: null }));
+    navigate('reg', true);
+    flash('You’re signed out.');
     setCart({});
     setSelection([]);
     await refresh();
-  }, [refresh]);
+  }, [refresh, navigate, flash]);
 
   const onSignedIn = useCallback(
     (m: Me) => {
       setMe(m);
       void loadState();
-      navigate('home', true);
+      navigate('account', true);
       flash(m.user ? `Signed in as ${m.user.email}.` : 'Signed in.');
     },
     [flash, loadState, navigate],
@@ -133,9 +141,10 @@ export function App() {
   const onRegistered = useCallback(
     async (m: Me) => {
       setMe(m);
+      navigate('account', true);
       await loadState();
     },
-    [loadState],
+    [loadState, navigate],
   );
 
   // --------------------------------------------------------------- render
@@ -145,8 +154,8 @@ export function App() {
 
   return (
     <>
-      <Header phase={phase} isAdmin={me.isAdmin} onHome={() => navigate('home')} onPhase={setPhase} />
-      <Nav view={view} projectCount={state?.projects.length ?? 0} isAdmin={me.isAdmin} onView={(v) => navigate(v)} />
+      <Header user={me.user} onAccount={() => navigate(me.user ? 'account' : 'reg')} phase={phase} isAdmin={me.isAdmin} onHome={() => navigate('home')} onPhase={setPhase} />
+      <Nav signedIn={!!me.user} view={view === 'reg' && me.user ? 'account' : view} projectCount={state?.projects.length ?? 0} isAdmin={me.isAdmin} onView={(v) => navigate(v)} />
       <Ticker />
       <main>
         <div className="wrap">
@@ -158,8 +167,8 @@ export function App() {
               <div className="locked">
                 <div className="lk">✉️</div>
                 <h3>Confirm your email to continue</h3>
-                <p>We sent a confirmation link to {me.user!.email}. Open it to access projects, equipment, and voting. If it’s missing, request a new link from Register.</p>
-                <button type="button" className="btn p" onClick={() => navigate('reg')}>Go to Register</button>
+                <p>We sent a confirmation link to {me.user!.email}. Open it to access projects, equipment, and voting. If it’s missing, request a new link from My account.</p>
+                <button type="button" className="btn p" onClick={() => navigate('reg')}>Go to my account</button>
               </div>
             </section>
           ) : view === 'admin' ? (
@@ -179,19 +188,24 @@ export function App() {
             <>
               <Dashboard state={state} on={view === 'home'} />
               <Register
-                on={view === 'reg'}
+                on={view === 'reg' || view === 'account'}
+                projectPrompt={projectPrompt}
+                team={state.projects.find((p) => p.id === me.user?.projectId)}
                 phase={phase}
                 me={me}
                 onRegistered={onRegistered}
                 onSignOut={signOut}
                 goProjects={() => navigate('proj')}
               />
-              <Projects
+              <Projects key={me.user?.email ?? "guest"}
                 on={view === 'proj'}
                 state={state}
                 me={me}
                 refresh={refresh}
-                goRegister={() => navigate('reg')}
+                goRegister={() => {
+                  navigate('reg');
+                  setProjectPrompt(true);
+                }}
                 goEquipment={() => navigate('equip')}
               />
               <Equipment on={view === 'equip'} state={state} me={me} cart={cart} setCart={setCart} refresh={refresh} />

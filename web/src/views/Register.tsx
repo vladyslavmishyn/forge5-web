@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { normalizeEmail, INSTITUTIONS, SKILLS, type Phase } from '../../../shared/constants';
-import { api, errMsg, type Me } from '../api';
+import { api, errMsg, type Me, type Project } from '../api';
 import { Msg } from '../components/Msg';
 import { useFlash } from '../useFlash';
 
 interface Props {
   on: boolean;
+  projectPrompt: boolean;
+  team?: Project;
   phase: Phase;
   me: Me;
   onRegistered: (me: Me) => Promise<void> | void;
@@ -13,7 +15,7 @@ interface Props {
   goProjects: () => void;
 }
 
-export function Register({ on, phase, me, onRegistered, onSignOut, goProjects }: Props) {
+export function Register({ on, projectPrompt, team, phase, me, onRegistered, onSignOut, goProjects }: Props) {
   const [msg, flash] = useFlash();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -84,7 +86,7 @@ export function Register({ on, phase, me, onRegistered, onSignOut, goProjects }:
     }
   }
 
-  async function registerSomeoneElse() {
+  async function handleSignOut() {
     try {
       await onSignOut();
       resetForm();
@@ -111,24 +113,15 @@ export function Register({ on, phase, me, onRegistered, onSignOut, goProjects }:
     }
   }
 
-  let doneTxt = '';
-  if (user) {
-    doneTxt =
-      `${user.name} · ${user.college} · ${user.major}. ` +
-      (justRegistered
-        ? `A confirmation and the full rules are on their way to ${user.email}`
-        : `Signed in as ${user.email}`) +
-      '.';
-    if (needsVerify) {
-      doneTxt += ' Check your inbox and confirm your email to access teams, equipment, and voting.';
-    }
-  }
-
   return (
     <section className={'view' + (on ? ' on' : '')} id="v-reg">
       <div className="sec-h">
-        <h2>Register</h2>
-        <p>Two minutes. You do not need a team or an idea yet — you can pick both up in the first networking session.</p>
+        <h2>{user ? 'My account' : 'Register'}</h2>
+        {!user && projectPrompt && <div className="msg ok" role="alert">
+          {open ? 'Register or sign in before you can post or join a project.' : 'Project changes are closed.'}
+        </div>}
+        {!user && <button className="btn w sm" onClick={() => document.getElementById('f-link-email')?.focus()}>Already registered? Sign in ↓</button>}
+        {!user && <p>Two minutes. You do not need a team or an idea yet — you can pick both up in the first networking session.</p>}
       </div>
       <Msg id="regMsg" state={msg} />
 
@@ -206,14 +199,21 @@ export function Register({ on, phase, me, onRegistered, onSignOut, goProjects }:
       )}
 
       {user && (
-        <div id="regDone">
-          <div className="card" style={{ background: 'var(--lime)' }}>
-            <h3 style={{ fontSize: '24px', textTransform: 'uppercase', marginBottom: '7px' }}>You're in.</h3>
-            <p style={{ fontSize: '14.5px', fontWeight: 600, marginBottom: '14px' }} id="regDoneTxt">{doneTxt}</p>
-            <div style={{ display: 'flex', gap: '11px', flexWrap: 'wrap' }}>
-              {!needsVerify && <button type="button" className="btn p" onClick={goProjects}>Find a team →</button>}
-              <button type="button" className="btn w" id="btnReset" onClick={registerSomeoneElse}>Register someone else</button>
-            </div>
+        <div id="regDone" className="card profile">
+          <span className="tag">Signed in</span>
+          <h3>{user.name}</h3>
+          <p>{user.college} · {user.major}</p>
+          <dl>
+            <dt>Email</dt><dd>{user.email}</dd>
+            <dt>Verification</dt><dd>{needsVerify ? 'Pending' : 'Email verified'}</dd>
+            <dt>My team</dt><dd>{team ? team.title : user.projectId ? 'Loading team…' : 'No team yet'}</dd>
+          </dl>
+          {needsVerify && <p id="regDoneTxt" role="status">
+            {justRegistered ? 'Registration saved. ' : ''}Check your inbox and confirm your email to access projects, equipment and voting.
+          </p>}
+          <div className="chips">
+            {!needsVerify && <button type="button" className="btn p" onClick={goProjects}>{team ? 'View projects' : 'Find a team'} →</button>}
+            <button type="button" className="btn w" id="btnReset" onClick={handleSignOut}>Sign out</button>
           </div>
         </div>
       )}
