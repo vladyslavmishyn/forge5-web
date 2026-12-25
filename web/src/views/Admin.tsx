@@ -1,3 +1,4 @@
+import { OrganizerList, type Overview } from './OrganizerList';
 import { useCallback, useEffect, useState } from 'react';
 import { api, ApiError, errMsg, type AdminRequest } from '../api';
 import { Msg } from '../components/Msg';
@@ -15,12 +16,16 @@ export function Admin({ isAdmin, onAuthChange }: Props) {
   const [msg, flash] = useFlash();
   const [password, setPassword] = useState('');
   const [pwErr, setPwErr] = useState(false);
+  const [overview, setOverview] = useState<Overview | null>(null);
+  const [tab, setTab] = useState<'Registrations' | 'Teams' | 'Email' | 'Equipment'>('Registrations');
   const [requests, setRequests] = useState<AdminRequest[] | null>(null);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      setRequests(await api<AdminRequest[]>('/admin/requests'));
+      const [data, equipment] = await Promise.all([api<Overview>('/admin/overview'), api<AdminRequest[]>('/admin/requests')]);
+      setOverview(data);
+      setRequests(equipment);
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) await onAuthChange();
       else flash(errMsg(e), true);
@@ -63,6 +68,7 @@ export function Admin({ isAdmin, onAuthChange }: Props) {
     } catch (e) {
       flash(errMsg(e), true);
     }
+    setOverview(null);
     setRequests(null);
     await onAuthChange();
   }
@@ -82,7 +88,7 @@ export function Admin({ isAdmin, onAuthChange }: Props) {
       <section className="view on" id="v-admin">
         <div className="sec-h">
           <h2>Admin</h2>
-          <p>Organizers only. Sign in to run the phases and the equipment desk.</p>
+          <p>Organizers only. Sign in to manage registrations, teams, email and equipment.</p>
         </div>
         <Msg state={msg} />
         <div className="card" style={{ maxWidth: '460px' }}>
@@ -107,13 +113,19 @@ export function Admin({ isAdmin, onAuthChange }: Props) {
   return (
     <section className="view on" id="v-admin">
       <div className="sec-h">
-        <h2>Equipment desk</h2>
-        <p>One pick-list per team. Print them for the desk, then mark each request returned at the closing.</p>
+        <h2>Organizer desk</h2>
+        <p>{overview ? `${overview.people.filter(p => p.verified).length} verified · ${overview.people.filter(p => !p.teamId).length} without a team` : 'Loading…'}</p>
       </div>
       <Msg state={msg} />
       <div className="filters no-print">
-        <span className="lb2">Admin</span>
-        <button type="button" className="btn sm" onClick={() => window.print()}>Print pick lists</button>
+        {(['Registrations', 'Teams', 'Email', 'Equipment'] as const).map((name) =>
+          <button className={'chip' + (tab === name ? ' on' : '')} key={name} aria-pressed={tab === name} onClick={() => setTab(name)}>
+            {name} {name === 'Registrations' ? overview?.people.length : name === 'Teams' ? overview?.teams.length : name === 'Equipment' ? active.length : ''}
+          </button>)}
+      </div>
+      <div className="filters no-print">
+        {tab === 'Equipment' &&
+        <button type="button" className="btn sm" onClick={() => window.print()}>Print pick lists</button>}
         <button type="button" className="btn w sm" onClick={() => { window.location.href = '/api/admin/registrations.csv'; }}>
           Download registrations CSV
         </button>
@@ -121,7 +133,7 @@ export function Admin({ isAdmin, onAuthChange }: Props) {
         <button type="button" className="btn r sm" onClick={logout}>Admin sign-out</button>
       </div>
 
-      {requests === null ? (
+      {tab !== 'Equipment' ? overview && <OrganizerList key={tab} data={overview} tab={tab} /> : requests === null ? (
         <div className="card"><b>Loading…</b></div>
       ) : byTeam.size === 0 ? (
         <div className="card"><b>No open equipment requests.</b></div>
@@ -167,7 +179,7 @@ export function Admin({ isAdmin, onAuthChange }: Props) {
         })
       )}
 
-      {returned.length > 0 && (
+      {tab === 'Equipment' && returned.length > 0 && (
         <div className="no-print">
           <div className="sec-h" style={{ marginTop: '30px' }}><h2 style={{ fontSize: '21px' }}>Returned</h2></div>
           {returned.map((r) => (

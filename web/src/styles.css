@@ -245,3 +245,7 @@ input[type=password]{
   .pick{break-inside:avoid}
 }
 .resend-help{font-size:13px;font-weight:600;margin-bottom:12px}
+.organizer-row .rt{overflow-wrap:anywhere}
+.organizer-row .tag{background:var(--lime)}
+.organizer-row [data-status="Failed"]{background:var(--sunset)}
+.organizer-row [data-status="Pending"],.organizer-row [data-status="Sending"],.organizer-row [data-status="Unknown"]{background:var(--white)}
