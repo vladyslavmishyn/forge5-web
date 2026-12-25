@@ -78,7 +78,7 @@ nav button[aria-selected="true"] .badge{background:var(--purple)}
 @keyframes slide{from{transform:translateX(0)}to{transform:translateX(-50%)}}
 
 /* -------------------------------------------------------------- generic */
-main{padding:26px 0 70px}
+main{padding:26px 0 70px;overflow-wrap:anywhere}
 .view{display:none}
 .view.on{display:block;animation:pop .18s ease-out}
 @keyframes pop{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:none}}
@@ -177,7 +177,7 @@ textarea{resize:vertical;min-height:74px}
 .cart .c-l em{font-style:normal;color:var(--lime)}
 
 /* ----------------------------------------------------------------- vote */
-.vgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:16px}
+.vgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(290px,100%),1fr));gap:16px}
 .vcard{background:var(--white);border:var(--bd);box-shadow:var(--sh);padding:15px;cursor:pointer;
   transition:transform .09s,box-shadow .09s}
 .vcard:hover{transform:translate(-3px,-3px);box-shadow:var(--sh-lg)}
