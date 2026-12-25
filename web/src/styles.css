@@ -134,7 +134,7 @@ textarea{resize:vertical;min-height:74px}
 .msg.bad{background:var(--red);color:#fff;display:block}
 
 /* ------------------------------------------------------------- projects */
-.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:18px}
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(330px,100%),1fr));gap:18px}
 .proj{background:var(--white);border:var(--bd);box-shadow:var(--sh);padding:0;display:flex;flex-direction:column;
   transition:transform .09s,box-shadow .09s}
 .proj:hover{transform:translate(-3px,-3px);box-shadow:var(--sh-lg)}
