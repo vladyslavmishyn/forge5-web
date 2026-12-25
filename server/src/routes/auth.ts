@@ -1,3 +1,4 @@
+import { confirmationContent } from '../confirmation.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { normalizeEmail, INSTITUTIONS, SKILLS } from '../../../shared/constants.js';
@@ -40,22 +41,6 @@ const REGISTER_MSG: Record<string, string> = {
   aiPolicy: 'You need to accept the AI credit policy and the waiver.',
   waiver: 'You need to accept the AI credit policy and the waiver.',
 };
-
-const RULES_TEXT = `THE RULES (full text)
-
-1. AI is allowed — credit it. Every AI tool is permitted: coding agents, image models,
-   whatever helps. Your submission must name what you used and where. Uncredited AI is
-   the only disqualifier.
-2. Teams of 2 to 5. Cross-college and cross-discipline teams are the point. Register solo
-   and join a team in the portal, or bring one. Every project must cross at least two fields.
-3. Equipment is checked out per team at the equipment desk during the first networking
-   session and must be returned before the closing session.
-4. Peer vote: three votes each, cast through the portal during the second networking
-   session (4:00–5:00 p.m.). You cannot vote for your own team.
-5. By registering you accepted the event waiver and agreed to photographs during the
-   closing session.
-
-Schedule: Saturday, February 20, 2027, 9:00 a.m. to 6:00 p.m. Eastern.`;
 
 export function authRoutes({ pool, sessions, config, mailer, limiters, stateCache }: Deps): Router {
   const r = Router();
@@ -115,10 +100,7 @@ export function authRoutes({ pool, sessions, config, mailer, limiters, stateCach
       to: body.email,
       link: url,
       subject: 'Forge5: confirm your registration',
-      text:
-        `Hello,\n\nYou're registered for Forge5.\n\n` +
-        `Confirm your email with the link below. It also signs you in on any device and expires in 48 hours:\n${url}\n\n` +
-        `${RULES_TEXT}\n\nIf you did not register, you can ignore this email.\n`,
+      ...confirmationContent(url),
     });
     void sessions.sweep();
 

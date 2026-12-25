@@ -6,6 +6,7 @@ export interface Mail {
   to: string;
   subject: string;
   text: string;
+  html?: string;
   /** What the mail is for — lets tests and logs distinguish mails without parsing text. */
   kind: 'signin' | 'confirm' | 'reminder' | 'test';
   /** The portal or sign-in link contained in the text. */
@@ -21,7 +22,7 @@ export function gmailMailer(from: string, accessToken: () => Promise<string>): M
   return {
     async send(mail) {
       const message = await mime.sendMail({
-        from, to: { name: '', address: mail.to }, subject: mail.subject, text: mail.text,
+        from, to: { name: '', address: mail.to }, subject: mail.subject, text: mail.text, html: mail.html,
       });
       const result = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
         method: 'POST',
@@ -55,7 +56,7 @@ export function createMailer(config: Pick<Config, 'gmail' | 'smtpUrl' | 'mailFro
     const transport = nodemailer.createTransport(url.href);
     return {
       async send(mail) {
-        await transport.sendMail({ from: config.mailFrom, to: { name: '', address: mail.to }, subject: mail.subject, text: mail.text });
+        await transport.sendMail({ from: config.mailFrom, to: { name: '', address: mail.to }, subject: mail.subject, text: mail.text, html: mail.html });
       },
     };
   }

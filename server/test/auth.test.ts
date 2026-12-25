@@ -64,6 +64,10 @@ describe('registration + session cookie', () => {
     assert.ok(m.link.startsWith(`${APP_URL}/signin#token=`));
     assert.ok(m.text.includes(m.link));
     assert.ok(/rules/i.test(m.text));
+    assert.ok(m.html?.includes(`href="${m.link}"`));
+    assert.equal(m.html?.split(m.link).length, 2);
+    assert.ok(m.html?.includes('February 20, 2027'));
+    assert.equal(m.text.match(/^\d\. /gm)?.length, 5);
     // Diet stored, not returned.
     assert.ok(!r.text.includes('vegan'));
   });
