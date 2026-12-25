@@ -137,6 +137,38 @@ describe('registration + session cookie', () => {
     assert.equal((await owner.get('/api/me')).json.user.emailVerified, true);
   });
 
+  test('concurrent duplicate registrations create one account and one confirmation', async () => {
+    const app = await fresh();
+    const body = validRegistration({ email: 'same@example.org' });
+    const responses = await Promise.all(Array.from({ length: 20 }, () =>
+      app.client().post('/api/register', body)));
+    assert.equal(responses.filter((r) => r.status === 201).length, 1);
+    assert.equal(responses.filter((r) => r.status === 409).length, 19);
+    assert.equal(app.mails.length, 1);
+    const counts = await pool().query(
+      'SELECT (SELECT count(*) FROM users) AS users, (SELECT count(*) FROM sessions) AS sessions, (SELECT count(*) FROM login_tokens) AS tokens',
+    );
+    assert.deepEqual(counts.rows[0], { users: 1, sessions: 1, tokens: 1 });
+  });
+
+  test('racing recovery and confirmation links leave exactly one verified session', async () => {
+    const app = await fresh();
+    const original = app.client();
+    const body = validRegistration();
+    await original.post('/api/register', body);
+    await app.client().post('/api/auth/link', { email: body.email });
+    const browsers = [app.client(), app.client()];
+    const attempts = await Promise.all(browsers.map((browser, i) =>
+      browser.post('/api/auth/redeem', { token: tokenFromLink(app.mails[i]!.link) })));
+    assert.deepEqual(attempts.map((r) => r.status).sort(), [200, 400]);
+    assert.equal((await original.get('/api/me')).json.user, null);
+    for (const [i, browser] of browsers.entries()) {
+      const user = (await browser.get('/api/me')).json.user;
+      assert.equal(user?.emailVerified ?? false, attempts[i]!.status === 200);
+    }
+    assert.equal((await pool().query('SELECT count(*) AS n FROM sessions')).rows[0].n, 1);
+  });
+
   test('registration validation', async () => {
     const app = await fresh();
     const cases: Record<string, unknown>[] = [
