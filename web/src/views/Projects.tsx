@@ -27,6 +27,7 @@ export function Projects({ on, state, me, refresh, goRegister, goEquipment }: Pr
   const [need, setNeed] = useState('');
   const [busy, setBusy] = useState(false);
 
+  const locked = state.phase !== 'reg' && state.phase !== 'build';
   const user = me.user;
   const myTeam = user?.projectId ?? null;
 
@@ -37,7 +38,7 @@ export function Projects({ on, state, me, refresh, goRegister, goEquipment }: Pr
   });
 
   async function join(p: Project) {
-    if (busy) return;
+    if (busy || locked) return;
     if (!user) {
       goRegister();
       return;
@@ -64,7 +65,7 @@ export function Projects({ on, state, me, refresh, goRegister, goEquipment }: Pr
   }
 
   async function leave(p: Project) {
-    if (busy) return;
+    if (busy || locked) return;
     setBusy(true);
     try {
       await api(`/projects/${p.id}/leave`, 'POST', {});
@@ -79,7 +80,7 @@ export function Projects({ on, state, me, refresh, goRegister, goEquipment }: Pr
   }
 
   async function createProject() {
-    if (busy) return;
+    if (busy || locked) return;
     if (!user) {
       goRegister();
       return;
@@ -127,7 +128,8 @@ export function Projects({ on, state, me, refresh, goRegister, goEquipment }: Pr
     <section className={'view' + (on ? ' on' : '')} id="v-proj">
       <div className="sec-h">
         <h2>Project placement</h2>
-        <p>Every project pairs computer science with something else. Join one with an open seat, or post your own.</p>
+        <p>Every project must combine at least two fields.{' '}
+          {locked ? 'Teams are locked during voting and results.' : 'Join a team with an open seat or post your own project.'}</p>
       </div>
       <Msg id="projMsg" state={msg} />
       <div className="filters">
@@ -145,13 +147,13 @@ export function Projects({ on, state, me, refresh, goRegister, goEquipment }: Pr
           </button>
         ))}
         <div style={{ flex: 1 }}></div>
-        <button type="button" className="btn r sm" id="btnNewProj" onClick={() => user ? setFormOpen((o) => !o) : goRegister()}>
+        <button type="button" className="btn r sm" id="btnNewProj" disabled={locked} onClick={() => user ? setFormOpen((o) => !o) : goRegister()}>
           + Post a project
         </button>
       </div>
 
       <div id="newProjForm" className="card"
-        style={{ display: user && formOpen ? 'block' : 'none', marginBottom: '20px', background: '#FBFAFF' }}>
+        style={{ display: !locked && user && formOpen ? 'block' : 'none', marginBottom: '20px', background: '#FBFAFF' }}>
         <h3 style={{ fontSize: '19px', textTransform: 'uppercase', marginBottom: '13px' }}>Post a project</h3>
         <div className="field">
           <label className="lb" htmlFor="p-title">Title</label>
@@ -161,7 +163,7 @@ export function Projects({ on, state, me, refresh, goRegister, goEquipment }: Pr
         <div className="field">
           <label className="lb" htmlFor="p-blurb">One-line pitch</label>
           <textarea id="p-blurb" maxLength={280}
-            placeholder="What are you building, and what does the non-CS half of it involve?" value={blurb}
+            placeholder="What are you building, and how do the fields fit together?" value={blurb}
             onChange={(e) => setBlurb(e.target.value)} />
         </div>
         <div className="field">
@@ -192,7 +194,7 @@ export function Projects({ on, state, me, refresh, goRegister, goEquipment }: Pr
           </div>
         </div>
         <div style={{ display: 'flex', gap: '11px' }}>
-          <button type="button" className="btn p" id="btnCreateProj" onClick={createProject}>Post it</button>
+          <button type="button" className="btn p" id="btnCreateProj" disabled={locked || busy} onClick={createProject}>Post it</button>
           <button type="button" className="btn w" id="btnCancelProj" onClick={() => setFormOpen(false)}>Cancel</button>
         </div>
       </div>
@@ -202,7 +204,7 @@ export function Projects({ on, state, me, refresh, goRegister, goEquipment }: Pr
           <div className="card"><b>Nothing here yet.</b></div>
         ) : (
           list.map((p) => (
-            <ProjectCard key={p.id} p={p} myTeam={myTeam} equipment={user?.equipment ?? []}
+            <ProjectCard key={p.id} p={p} locked={locked} myTeam={myTeam} equipment={user?.equipment ?? []}
               onJoin={() => join(p)} onLeave={() => leave(p)} onEquipment={goEquipment} />
           ))
         )}
@@ -213,6 +215,7 @@ export function Projects({ on, state, me, refresh, goRegister, goEquipment }: Pr
 
 function ProjectCard({
   p,
+  locked,
   myTeam,
   equipment,
   onJoin,
@@ -220,6 +223,7 @@ function ProjectCard({
   onEquipment,
 }: {
   p: Project;
+  locked: boolean;
   myTeam: number | null;
   equipment: MeUser['equipment'];
   onJoin: () => void;
@@ -235,6 +239,8 @@ function ProjectCard({
         <span className="id">{p.code}</span>
         {isMine ? (
           <span className="mine">Your team</span>
+        ) : locked ? (
+          <span className="full">Teams locked</span>
         ) : full ? (
           <span className="full">Team full</span>
         ) : (
@@ -280,11 +286,11 @@ function ProjectCard({
               <b>Equipment · {equipment.reduce((sum, item) => sum + item.qty, 0)}/{TEAM_EQUIPMENT_LIMIT}</b>
               <div>{equipment.map(item => `${item.qty} × ${item.name}`).join(' · ') || 'Nothing reserved yet.'}</div>
             </div>
-            <button type="button" className="btn r sm" onClick={onLeave}>Leave team</button>
+            <button type="button" className="btn r sm" disabled={locked} onClick={onLeave}>Leave team</button>
             <button type="button" className="btn w sm" onClick={onEquipment}>Equipment →</button>
           </>
         ) : (
-          <button type="button" className="btn sm" disabled={full || !!myTeam} onClick={onJoin}>
+          <button type="button" className="btn sm" disabled={locked || full || !!myTeam} onClick={onJoin}>
             {full ? 'Full' : myTeam ? 'Already on a team' : 'Join team'}
           </button>
         )}

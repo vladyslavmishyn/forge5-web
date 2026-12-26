@@ -212,7 +212,7 @@ export function Register({ on, projectPrompt, team, phase, me, onRegistered, onS
             {justRegistered ? 'Registration saved. ' : ''}Check your inbox and confirm your email to access projects, equipment and voting.
           </p>}
           <div className="chips">
-            {!needsVerify && <button type="button" className="btn p" onClick={goProjects}>{team ? 'View projects' : 'Find a team'} →</button>}
+            {!needsVerify && <button type="button" className="btn p" onClick={goProjects}>{team || !open ? 'View projects' : 'Find a team'} →</button>}
             <button type="button" className="btn w" id="btnReset" onClick={handleSignOut}>Sign out</button>
           </div>
         </div>
