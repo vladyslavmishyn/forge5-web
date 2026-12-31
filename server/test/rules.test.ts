@@ -481,7 +481,33 @@ describe('stats', () => {
     await seedProject({ members: [a.id, b.id], cap: 2 }); // 0 seats
     await seedProject({ cap: 4 }); // 4 seats
     const st = await app.client().get('/api/state');
-    assert.deepEqual(st.json.stats, { students: 3, teams: 2, colleges: 2, seats: 4 });
+    assert.deepEqual(st.json.stats, { students: 3, teams: 1, colleges: 2, seats: 4 });
+  });
+
+  test('empty ideas and solo projects are not formed teams until two verified participants join', async () => {
+    const solo = await seedUser(app);
+    const pending = await seedUser(app, { verified: false });
+    const first = await seedUser(app);
+    const second = await seedUser(app);
+    const soloProject = await seedProject({ title: 'Solo idea', members: [solo.id, pending.id], cap: 4 });
+    const starter = await seedProject({ title: 'Organizer starter idea', cap: 4 });
+
+    const assertState = async (teams: number, seats: number, members: number) => {
+      const state = await app.client().get('/api/state');
+      assert.equal(state.status, 200, state.text);
+      assert.deepEqual(state.json.stats, { students: 3, teams, colleges: 1, seats });
+      assert.equal(state.json.projects.length, 2);
+      assert.equal(state.json.projects.find((p: { id: number }) => p.id === soloProject).members.length, 1);
+      assert.equal(state.json.projects.find((p: { id: number }) => p.id === starter).members.length, members);
+    };
+
+    await assertState(0, 7, 0);
+    assert.equal((await first.client.post(`/api/projects/${starter}/join`, {})).status, 200);
+    await assertState(0, 6, 1);
+    assert.equal((await second.client.post(`/api/projects/${starter}/join`, {})).status, 200);
+    await assertState(1, 5, 2);
+    assert.equal((await second.client.post(`/api/projects/${starter}/leave`, {})).status, 200);
+    await assertState(0, 6, 1);
   });
 });
 
