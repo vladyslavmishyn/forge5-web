@@ -5,7 +5,7 @@ import { Msg } from '../components/Msg';
 import { useFlash } from '../useFlash';
 import { colorFor, fieldOf, initials, shortCollege } from '../util';
 
-type Filter = 'all' | 'open' | 'mine';
+type Filter = 'requests' | 'all' | 'open' | 'mine';
 
 interface Props {
   on: boolean;
@@ -31,13 +31,30 @@ export function Projects({ on, state, me, refresh, goRegister, goEquipment }: Pr
   const user = me.user;
   const myTeam = user?.projectId ?? null;
 
+  const managed = user?.managedProject;
+  const project = state.projects.find(p => p.id === managed?.id);
   const list = state.projects.filter((p) => {
     if (filter === 'open') return p.members.length < p.cap;
     if (filter === 'mine') return p.id === myTeam;
     return true;
   });
 
+  async function decide(id: number, action: 'approve' | 'reject') {
+    if (!managed || busy || locked) return;
+    setBusy(true);
+    try {
+      await api(`/projects/${managed.id}/requests/${id}/${action}`, 'POST', {});
+      flash(action === 'approve' ? 'Applicant added to your team.' : 'Request rejected.');
+    } catch (err) {
+      flash(errMsg(err), true);
+    } finally {
+      await refresh();
+      setBusy(false);
+    }
+  }
+
   async function join(p: Project) {
+    const pending = user?.pendingProjects.includes(p.id);
     if (busy || locked) return;
     if (!user) {
       goRegister();
@@ -47,14 +64,14 @@ export function Projects({ on, state, me, refresh, goRegister, goEquipment }: Pr
       flash('Leave your current team before joining another.', true);
       return;
     }
-    if (p.members.length >= p.cap) {
+    if (!pending && p.members.length >= p.cap) {
       flash('That team just filled up.', true);
       return;
     }
     setBusy(true);
     try {
-      await api(`/projects/${p.id}/join`, 'POST', {});
-      flash(`You joined ${p.title}. Equipment requests are now open for your team.`);
+      await api(`/projects/${p.id}/${pending ? 'withdraw' : 'join'}`, 'POST', {});
+      flash(pending ? 'Request withdrawn.' : `Request sent to the creator of ${p.title}.`);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) goRegister();
       else flash(errMsg(err), true);
@@ -114,7 +131,7 @@ export function Projects({ on, state, me, refresh, goRegister, goEquipment }: Pr
       setBlurb('');
       setNeed('');
       setFields({});
-      flash(`Project posted as ${res.code}. Other students can now join it.`);
+      flash(`Project posted as ${res.code}. Review applications under Requests.`);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) goRegister();
       else flash(errMsg(err), true);
@@ -129,7 +146,7 @@ export function Projects({ on, state, me, refresh, goRegister, goEquipment }: Pr
       <div className="sec-h">
         <h2>Project placement</h2>
         <p>Every project must combine at least two fields.{' '}
-          {locked ? 'Teams are locked during voting and results.' : 'Join a team with an open seat or post your own project.'}</p>
+          {locked ? 'Teams are locked during voting and results.' : 'Request an open seat or post your own project.'}</p>
       </div>
       <Msg id="projMsg" state={msg} />
       <div className="filters">
@@ -146,8 +163,12 @@ export function Projects({ on, state, me, refresh, goRegister, goEquipment }: Pr
             {label}
           </button>
         ))}
+        {managed && <button className={'chip' + (filter === 'requests' ? ' on' : '')}
+          aria-pressed={filter === 'requests'} onClick={() => setFilter('requests')}>
+          Requests ({managed.applications.length})
+        </button>}
         <div style={{ flex: 1 }}></div>
-        <button type="button" className="btn r sm" id="btnNewProj" disabled={locked} onClick={() => user ? setFormOpen((o) => !o) : goRegister()}>
+        <button type="button" className="btn r sm" id="btnNewProj" disabled={locked || !!myTeam} onClick={() => user ? setFormOpen((o) => !o) : goRegister()}>
           + Post a project
         </button>
       </div>
@@ -199,21 +220,42 @@ export function Projects({ on, state, me, refresh, goRegister, goEquipment }: Pr
         </div>
       </div>
 
+      {filter === 'requests' && managed && project ? (
+        <section className="card">
+          <h3>Requests for {project.title}</h3>
+          <p>Only you can review these applications. {project.members.length} of {project.cap} seats filled.</p>
+          {!managed.applications.length && <p>No pending requests.</p>}
+          {managed.applications.map(a => (
+            <div className="filters" key={a.id}>
+              <div style={{ flex: '1 1 220px' }}>
+                <b>{a.name}</b> · {shortCollege(a.college)}
+                <div>{a.skills.join(' · ')}</div>
+              </div>
+              <button className="btn p sm" disabled={locked || busy || project.members.length >= project.cap}
+                onClick={() => decide(a.id, 'approve')}>Approve</button>
+              <button className="btn w sm" disabled={locked || busy}
+                onClick={() => decide(a.id, 'reject')}>Reject</button>
+            </div>
+          ))}
+        </section>
+      ) : (
       <div className="pgrid" id="projGrid">
         {list.length === 0 ? (
           <div className="card"><b>Nothing here yet.</b></div>
         ) : (
           list.map((p) => (
-            <ProjectCard key={p.id} p={p} locked={locked} myTeam={myTeam} equipment={user?.equipment ?? []}
+            <ProjectCard pending={!!user?.pendingProjects.includes(p.id)} key={p.id} p={p} locked={locked} myTeam={myTeam} equipment={user?.equipment ?? []}
               onJoin={() => join(p)} onLeave={() => leave(p)} onEquipment={goEquipment} />
           ))
         )}
       </div>
+      )}
     </section>
   );
 }
 
 function ProjectCard({
+  pending,
   p,
   locked,
   myTeam,
@@ -222,6 +264,7 @@ function ProjectCard({
   onLeave,
   onEquipment,
 }: {
+  pending: boolean;
   p: Project;
   locked: boolean;
   myTeam: number | null;
@@ -290,8 +333,8 @@ function ProjectCard({
             <button type="button" className="btn w sm" onClick={onEquipment}>Equipment →</button>
           </>
         ) : (
-          <button type="button" className="btn sm" disabled={locked || full || !!myTeam} onClick={onJoin}>
-            {full ? 'Full' : myTeam ? 'Already on a team' : 'Join team'}
+          <button type="button" className="btn sm" disabled={locked || (full && !pending) || !!myTeam} onClick={onJoin}>
+            {pending ? 'Pending · Withdraw request' : full ? 'Full' : myTeam ? 'Already on a team' : 'Request to join'}
           </button>
         )}
       </div>

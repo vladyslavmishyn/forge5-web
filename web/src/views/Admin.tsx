@@ -1,3 +1,5 @@
+import { Register } from './Register';
+import type { Phase } from '../../../shared/constants';
 import { OrganizerList, type Overview } from './OrganizerList';
 import { useCallback, useEffect, useState } from 'react';
 import { api, ApiError, errMsg, type AdminRequest } from '../api';
@@ -5,6 +7,7 @@ import { Msg } from '../components/Msg';
 import { useFlash } from '../useFlash';
 
 interface Props {
+  phase: Phase;
   isAdmin: boolean;
   onAuthChange: () => Promise<void>;
 }
@@ -12,12 +15,12 @@ interface Props {
 const fmtTime = (iso: string) =>
   new Date(iso).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 
-export function Admin({ isAdmin, onAuthChange }: Props) {
+export function Admin({ phase, isAdmin, onAuthChange }: Props) {
   const [msg, flash] = useFlash();
   const [password, setPassword] = useState('');
   const [pwErr, setPwErr] = useState(false);
   const [overview, setOverview] = useState<Overview | null>(null);
-  const [tab, setTab] = useState<'Registrations' | 'Teams' | 'Email' | 'Equipment'>('Registrations');
+  const [tab, setTab] = useState<'Add participant' | 'Registrations' | 'Teams' | 'Email' | 'Equipment'>('Registrations');
   const [requests, setRequests] = useState<AdminRequest[] | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -118,7 +121,7 @@ export function Admin({ isAdmin, onAuthChange }: Props) {
       </div>
       <Msg state={msg} />
       <div className="filters no-print">
-        {(['Registrations', 'Teams', 'Email', 'Equipment'] as const).map((name) =>
+        {(['Registrations', 'Add participant', 'Teams', 'Email', 'Equipment'] as const).map((name) =>
           <button className={'chip' + (tab === name ? ' on' : '')} key={name} aria-pressed={tab === name} onClick={() => setTab(name)}>
             {name} {name === 'Registrations' ? overview?.people.length : name === 'Teams' ? overview?.teams.length : name === 'Equipment' ? active.length : ''}
           </button>)}
@@ -133,7 +136,9 @@ export function Admin({ isAdmin, onAuthChange }: Props) {
         <button type="button" className="btn r sm" onClick={logout}>Admin sign-out</button>
       </div>
 
-      {tab !== 'Equipment' ? overview && <OrganizerList key={tab} data={overview} tab={tab} /> : requests === null ? (
+      {tab === 'Add participant' ? (
+        <Register assisted phase={phase} onCreated={async () => { await Promise.all([load(), onAuthChange()]); }} />
+      ) : tab !== 'Equipment' ? overview && <OrganizerList key={tab} data={overview} tab={tab} /> : requests === null ? (
         <div className="card"><b>Loading…</b></div>
       ) : byTeam.size === 0 ? (
         <div className="card"><b>No open equipment requests.</b></div>

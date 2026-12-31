@@ -94,15 +94,15 @@ export function App() {
     };
   }, [refresh, loadState]);
 
-  // Refresh private reservations when teammates order or the desk records a return.
+  // Refresh pending applications, membership and private reservations.
   useEffect(() => {
-    if (!me.user?.projectId || (view !== 'equip' && view !== 'proj')) return;
+    if (!me.user || (view !== 'proj' && !(view === 'equip' && me.user.projectId))) return;
     void loadMe();
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') void loadMe();
     }, POLL_MS);
     return () => window.clearInterval(timer);
-  }, [view, me.user?.projectId, loadMe]);
+  }, [view, me.user?.email, me.user?.projectId, loadMe]);
 
   // The equipment cart belongs to a team: clear it whenever the user's team (or identity) changes.
   const teamKey = me.user ? `${me.user.email}:${me.user.projectId ?? ''}` : '';
@@ -182,7 +182,7 @@ export function App() {
               </div>
             </section>
           ) : view === 'admin' ? (
-            <Admin isAdmin={me.isAdmin} onAuthChange={refresh} />
+            <Admin phase={phase} isAdmin={me.isAdmin} onAuthChange={refresh} />
           ) : !state ? (
             <section className="view on">
               <div className="locked">

@@ -27,6 +27,11 @@ export interface AppState {
   equipment: EquipmentItem[];
 }
 export interface MeUser {
+  pendingProjects: number[];
+  managedProject: {
+    id: number;
+    applications: { id: number; name: string; college: string; skills: string[] }[];
+  } | null;
   name: string;
   email: string;
   college: string;

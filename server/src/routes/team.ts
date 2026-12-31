@@ -82,36 +82,87 @@ export function teamRoutes({ pool, sessions, limiters, stateCache }: Deps): Rout
         [pid, user.id],
       );
       if (u.rowCount !== 1) throw conflict('You are already on a team.');
+      await c.query('DELETE FROM join_requests WHERE applicant_id = $1', [user.id]);
       return pid;
     });
     stateCache.invalidate();
     res.status(201).json({ id, code: projectCode(id) });
   });
 
-  r.post('/projects/:id/join', async (req, res) => {
-    const user = await sessions.requireUser(req, res);
-    const id = idParam(req.params.id);
-    parse(z.object({}).strict(), req.body);
-    const title = await withTx(pool, async (c) => {
-      requirePhase(await getPhase(c, 'FOR SHARE'), ['reg', 'build'], TEAMS_LOCKED);
-      const p = await c.query<{ cap: number; title: string }>(
-        'SELECT cap, title FROM projects WHERE id = $1 FOR UPDATE',
-        [id],
-      );
-      const proj = p.rows[0];
-      if (!proj) throw notFound('No such project.');
-      const n = await c.query<{ n: number }>('SELECT count(*) AS n FROM users WHERE project_id = $1', [id]);
-      if (n.rows[0]!.n >= proj.cap) throw conflict('That team just filled up.');
-      const u = await c.query(
-        'UPDATE users SET project_id = $1, team_joined_at = now() WHERE id = $2 AND project_id IS NULL',
-        [id, user.id],
-      );
-      if (u.rowCount !== 1) throw conflict('Leave your current team before joining another.');
-      return proj.title;
+  // Lock the project before counting seats, then the applicant before changing
+  // membership or clearing competing requests across projects.
+  for (const action of ['join', 'withdraw', 'approve', 'reject'] as const) {
+    const decision = action === 'approve' || action === 'reject';
+    const path = decision ? '/projects/:id/requests/:requestId/' : '/projects/:id/';
+    r.post(path + action, async (req, res) => {
+      const user = await sessions.requireUser(req, res);
+      const id = idParam(req.params.id);
+      parse(z.object({}).strict(), req.body);
+      const requestId = await withTx(pool, async (c) => {
+        requirePhase(await getPhase(c, 'FOR SHARE'), ['reg', 'build'], TEAMS_LOCKED);
+        const project = (await c.query<{ cap: number; created_by: number | null }>(
+          'SELECT cap, created_by FROM projects WHERE id = $1 FOR UPDATE', [id],
+        )).rows[0];
+        if (!project) throw notFound('No such project.');
+        if (action === 'withdraw') {
+          const removed = await c.query(
+            'DELETE FROM join_requests WHERE project_id = $1 AND applicant_id = $2', [id, user.id],
+          );
+          if (!removed.rowCount) throw notFound('No pending request.');
+          return;
+        }
+
+        // Older projects may have lost their creator before requests were introduced.
+        const reviewer = await c.query(
+          'SELECT 1 FROM users WHERE id = $1 AND project_id = $2 AND email_verified_at IS NOT NULL',
+          [project.created_by, id],
+        );
+        if (!reviewer.rowCount) throw conflict('This project has no active creator to review requests.');
+
+        let applicant = user.id;
+        if (decision) {
+          if (project.created_by !== user.id || user.project_id !== id) {
+            throw forbidden('Only the project creator can review applications.');
+          }
+          const rid = idParam(req.params.requestId);
+          const pending = await c.query<{ applicant_id: number }>(
+            'SELECT applicant_id FROM join_requests WHERE project_id = $1 AND id = $2', [id, rid],
+          );
+          if (!pending.rows[0]) throw conflict('This request is no longer pending.');
+          applicant = pending.rows[0].applicant_id;
+          if (action === 'reject') {
+            const removed = await c.query('DELETE FROM join_requests WHERE id = $1', [rid]);
+            if (!removed.rowCount) throw conflict('This request is no longer pending.');
+            return;
+          }
+        }
+
+        const eligible = await c.query(
+          'SELECT id FROM users WHERE id = $1 AND project_id IS NULL AND email_verified_at IS NOT NULL FOR UPDATE',
+          [applicant],
+        );
+        if (!eligible.rowCount) throw conflict('A verified participant without a team is required.');
+        const n = await c.query('SELECT count(*) AS n FROM users WHERE project_id = $1', [id]);
+        if (n.rows[0].n >= project.cap) throw conflict('That team just filled up.');
+        if (action === 'join') {
+          const added = await c.query<{ id: number }>(
+            'INSERT INTO join_requests (project_id, applicant_id) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING id',
+            [id, applicant],
+          );
+          if (!added.rows[0]) throw conflict('You already requested to join this project.');
+          return added.rows[0].id;
+        }
+
+        const cleared = await c.query<{ project_id: number }>(
+          'DELETE FROM join_requests WHERE applicant_id = $1 RETURNING project_id', [applicant],
+        );
+        if (!cleared.rows.some(row => row.project_id === id)) throw conflict('This request is no longer pending.');
+        await c.query('UPDATE users SET project_id = $1, team_joined_at = now() WHERE id = $2', [id, applicant]);
+      });
+      if (action === 'approve') stateCache.invalidate();
+      res.json({ ok: true, requestId });
     });
-    stateCache.invalidate();
-    res.json({ ok: true, id, code: projectCode(id), title });
-  });
+  }
 
   r.post('/projects/:id/leave', async (req, res) => {
     const user = await sessions.requireUser(req, res);
@@ -119,13 +170,17 @@ export function teamRoutes({ pool, sessions, limiters, stateCache }: Deps): Rout
     parse(z.object({}).strict(), req.body);
     const result = await withTx(pool, async (c) => {
       requirePhase(await getPhase(c, 'FOR SHARE'), ['reg', 'build'], TEAMS_LOCKED);
-      const p = await c.query<{ title: string }>('SELECT title FROM projects WHERE id = $1 FOR UPDATE', [id]);
+      const p = await c.query<{ title: string; created_by: number | null }>('SELECT title, created_by FROM projects WHERE id = $1 FOR UPDATE', [id]);
       if (!p.rows[0]) throw notFound('No such project.');
       const u = await c.query(
         'UPDATE users SET project_id = NULL, team_joined_at = NULL WHERE id = $1 AND project_id = $2',
         [user.id, id],
       );
       if (u.rowCount !== 1) throw forbidden('You are not on this team.');
+      if (p.rows[0].created_by === user.id &&
+          (await c.query('SELECT 1 FROM users WHERE project_id = $1 LIMIT 1', [id])).rowCount) {
+        throw conflict('The creator must stay until all other members leave.');
+      }
       const outstanding = await c.query(
         `SELECT 1 FROM equipment_requests WHERE project_id = $1 AND returned_at IS NULL
            AND (SELECT count(*) FROM users WHERE project_id = $1 AND email_verified_at IS NOT NULL) < $2

@@ -64,12 +64,22 @@ export async function meBody(
 ) {
   const verificationRequired = true;
   if (!user) return { user: null, isAdmin, verificationRequired };
-  const [ballot, votes, equipment] = await Promise.all([
+  const [ballot, votes, equipment, pending, managed] = await Promise.all([
     pool.query('SELECT 1 FROM ballots WHERE user_id = $1', [user.id]),
     pool.query<{ project_id: number }>('SELECT project_id FROM ballot_votes WHERE user_id = $1 ORDER BY project_id', [
       user.id,
     ]),
     user.project_id && user.email_verified_at ? teamEquipment(pool, user.project_id) : [],
+    pool.query<{ project_id: number }>('SELECT project_id FROM join_requests WHERE applicant_id = $1', [user.id]),
+    pool.query(
+      `SELECT p.id, COALESCE(json_agg(json_build_object('id', r.id, 'name', a.name,
+              'college', a.college, 'skills', a.skills) ORDER BY r.id) FILTER (WHERE a.id IS NOT NULL), '[]') AS applications
+         FROM projects p JOIN users owner ON owner.id = p.created_by AND owner.project_id = p.id
+         LEFT JOIN join_requests r ON r.project_id = p.id
+         LEFT JOIN users a ON a.id = r.applicant_id AND a.email_verified_at IS NOT NULL AND a.project_id IS NULL
+        WHERE owner.id = $1 AND owner.email_verified_at IS NOT NULL GROUP BY p.id`,
+      [user.id],
+    ),
   ]);
   return {
     user: {
@@ -80,6 +90,8 @@ export async function meBody(
       skills: user.skills,
       wantsTeam: user.wants_team,
       projectId: user.project_id,
+      pendingProjects: pending.rows.map(row => row.project_id),
+      managedProject: managed.rows[0] ?? null,
       equipment,
       emailVerified: user.email_verified_at !== null,
       hasVoted: (ballot.rowCount ?? 0) > 0,

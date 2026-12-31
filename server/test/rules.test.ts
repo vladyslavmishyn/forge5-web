@@ -1,3 +1,4 @@
+import { loadPublicState } from '../src/routes/public.js';
 import assert from 'node:assert/strict';
 import { after, afterEach, beforeEach, describe, test } from 'node:test';
 import {
@@ -9,6 +10,8 @@ import {
   seedUser,
   setPhase,
   startApp,
+  validRegistration,
+  tokenFromLink,
   type TestApp,
 } from './helpers.js';
 
@@ -30,6 +33,13 @@ const newProject = (over: Record<string, unknown> = {}) => ({
 });
 
 const count = async (sql: string, params: unknown[] = []) => Number((await pool().query(sql, params)).rows[0].n);
+
+type Participant = Awaited<ReturnType<typeof seedUser>>;
+async function prepareApproval(owner: Participant, applicant: Participant, pid: number) {
+  const request = await applicant.client.post(`/api/projects/${pid}/join`, {});
+  assert.equal(request.status, 200);
+  return () => owner.client.post(`/api/projects/${pid}/requests/${request.json.requestId}/approve`, {});
+}
 
 describe('phase gating table', () => {
   const PHASES = ['reg', 'build', 'vote', 'result'] as const;
@@ -128,10 +138,11 @@ describe('projects', () => {
     const a = await seedUser(app);
     const b = await seedUser(app);
     const pid = await seedProject({ members: [a.id], cap: 2 });
-    const pid2 = await seedProject({ cap: 5 });
+    const pid2 = await seedProject({ cap: 5, members: [(await seedUser(app)).id] });
     assert.equal((await app.client().post(`/api/projects/${pid}/join`, {})).status, 401);
     assert.equal((await b.client.post(`/api/projects/99999/join`, {})).status, 404);
-    assert.equal((await b.client.post(`/api/projects/${pid}/join`, {})).status, 200);
+    const approve = await prepareApproval(a, b, pid);
+    assert.equal((await approve()).status, 200);
     assert.equal((await b.client.post(`/api/projects/${pid2}/join`, {})).status, 409, 'already on a team');
     const c = await seedUser(app);
     const full = await c.client.post(`/api/projects/${pid}/join`, {});
@@ -160,31 +171,39 @@ describe('projects', () => {
     assert.equal((await leave()).status, 200);
   });
 
-  test('team cap holds under 10 concurrent joins (cap 2, 1 existing member)', async () => {
+  test('team cap holds under 10 concurrent approvals (cap 2, 1 existing member)', async () => {
     const owner = await seedUser(app);
     const pid = await seedProject({ members: [owner.id], cap: 2 });
     const users = await Promise.all(Array.from({ length: 10 }, () => seedUser(app)));
-    const results = await Promise.all(users.map((u) => u.client.post(`/api/projects/${pid}/join`, {})));
+    const approvals = await Promise.all(users.map(u => prepareApproval(owner, u, pid)));
+    const results = await Promise.all(approvals.map(approve => approve()));
     const statuses = results.map((r) => r.status).sort();
     assert.equal(statuses.filter((s) => s === 200).length, 1, statuses.join(','));
     assert.equal(statuses.filter((s) => s === 409).length, 9, statuses.join(','));
     assert.equal(await count('SELECT count(*) n FROM users WHERE project_id = $1', [pid]), 2);
   });
 
-  test('team cap holds under 12 concurrent joins (cap 5, empty)', async () => {
-    const pid = await seedProject({ cap: 5 });
+  test('team cap holds under 12 concurrent approvals (cap 5, 1 existing member)', async () => {
+    const owner = await seedUser(app);
+    const pid = await seedProject({ cap: 5, members: [owner.id] });
     const users = await Promise.all(Array.from({ length: 12 }, () => seedUser(app)));
-    const results = await Promise.all(users.map((u) => u.client.post(`/api/projects/${pid}/join`, {})));
-    assert.equal(results.filter((r) => r.status === 200).length, 5);
+    const approvals = await Promise.all(users.map(u => prepareApproval(owner, u, pid)));
+    const results = await Promise.all(approvals.map(approve => approve()));
+    assert.equal(results.filter((r) => r.status === 200).length, 4);
     assert.equal(await count('SELECT count(*) n FROM users WHERE project_id = $1', [pid]), 5);
   });
 
   test('one user joining many teams concurrently lands on exactly one', async () => {
     const u = await seedUser(app);
-    const pids = await Promise.all(Array.from({ length: 6 }, () => seedProject({ cap: 5 })));
-    const results = await Promise.all(pids.map((p) => u.client.post(`/api/projects/${p}/join`, {})));
+    const owners = await Promise.all(Array.from({ length: 6 }, () => seedUser(app)));
+    const decisions = await Promise.all(owners.map(async owner => {
+      const pid = await seedProject({ members: [owner.id] });
+      return prepareApproval(owner, u, pid);
+    }));
+    const results = await Promise.all(decisions.map(decide => decide()));
+    assert.equal(await count('SELECT count(*) n FROM join_requests'), 0);
     assert.equal(results.filter((r) => r.status === 200).length, 1, results.map((r) => r.status).join(','));
-    assert.equal(await count('SELECT count(*) n FROM users WHERE project_id IS NOT NULL'), 1);
+    assert.equal(await count('SELECT count(*) n FROM users WHERE project_id IS NOT NULL AND id = $1', [u.id]), 1);
   });
 
   test('one user creating projects concurrently ends with exactly one project', async () => {
@@ -464,4 +483,97 @@ describe('stats', () => {
     const st = await app.client().get('/api/state');
     assert.deepEqual(st.json.stats, { students: 3, teams: 2, colleges: 2, seats: 4 });
   });
+});
+
+describe('private team applications', () => {
+  test('only applicants can withdraw and only creators can review pending requests', async () => {
+    const owner = await seedUser(app);
+    const mate = await seedUser(app);
+    const applicant = await seedUser(app, { name: 'Private Applicant', skills: ['Python'] });
+    const outsider = await seedUser(app);
+    const pid = await seedProject({ members: [owner.id, mate.id] });
+    const base = `/api/projects/${pid}`;
+    const apply = () => applicant.client.post(base + '/join', {});
+    const before = await loadPublicState(pool());
+    const first = await apply();
+    assert.equal(first.status, 200);
+    assert.equal((await apply()).status, 409);
+    const me = (await applicant.client.get('/api/me')).json.user;
+    assert.equal(me.projectId, null);
+    assert.deepEqual(me.pendingProjects, [pid]);
+    const review = base + '/requests/' + first.json.requestId;
+    const owned = (await owner.client.get('/api/me')).json.user.managedProject;
+    assert.deepEqual(owned.applications, [
+      { id: first.json.requestId, name: 'Private Applicant', college: 'Kenyon College', skills: ['Python'] },
+    ]);
+    for (const user of [mate, applicant, outsider]) {
+      assert.equal((await user.client.get('/api/me')).json.user.managedProject, null);
+      for (const action of ['approve', 'reject']) {
+        assert.equal((await user.client.post(review + '/' + action, {})).status, 403);
+      }
+    }
+    assert.equal((await outsider.client.post(base + '/withdraw', {})).status, 404);
+    assert.equal((await owner.client.post(base + '/leave', {})).status, 409);
+    const { phase, ...publicData } = (await owner.client.get('/api/state')).json;
+    assert.equal(phase, 'reg');
+    assert.deepEqual(publicData, before);
+    assert.equal((await applicant.client.post(base + '/withdraw', {})).status, 200);
+    const second = await apply();
+    assert.equal(second.status, 200);
+    assert.equal((await owner.client.post(review + '/approve', {})).status, 409);
+    const current = base + '/requests/' + second.json.requestId;
+    assert.equal((await owner.client.post(current + '/reject', {})).status, 200);
+    assert.equal((await owner.client.post(current + '/approve', {})).status, 409);
+    const after = (await applicant.client.get('/api/me')).json.user;
+    assert.deepEqual(after.pendingProjects, []);
+    assert.equal(after.projectId, null);
+  });
+
+  test('phase and verification are checked again at approval', async () => {
+    const owner = await seedUser(app);
+    const applicant = await seedUser(app);
+    const pid = await seedProject({ members: [owner.id] });
+    const base = `/api/projects/${pid}`;
+    const pending = await applicant.client.post(base + '/join', {});
+    const review = base + '/requests/' + pending.json.requestId;
+    for (const phase of ['vote', 'result'] as const) {
+      await setPhase(phase);
+      assert.equal((await applicant.client.post(base + '/withdraw', {})).status, 403);
+      for (const action of ['approve', 'reject']) {
+        assert.equal((await owner.client.post(review + '/' + action, {})).status, 403);
+      }
+    }
+    await setPhase('build');
+    await pool().query('UPDATE users SET email_verified_at = NULL WHERE id = $1', [applicant.id]);
+    assert.equal((await owner.client.post(review + '/approve', {})).status, 409);
+    await pool().query('UPDATE users SET email_verified_at = now() WHERE id = $1', [applicant.id]);
+    assert.equal((await owner.client.post(review + '/approve', {})).status, 200);
+    assert.equal((await applicant.client.get('/api/me')).json.user.projectId, pid);
+  });
+});
+
+test('admin registration stores a normal verified participant without issuing a session or confirmation', async () => {
+  const path = '/api/admin/participants';
+  const body = validRegistration();
+  const participant = await seedUser(app);
+  assert.equal((await participant.client.post(path, body)).status, 401);
+  const admin = await app.admin();
+  assert.equal((await admin.post(path, { ...body, waiver: false })).status, 400);
+  assert.equal((await admin.post(path, body)).status, 201);
+  assert.equal((await admin.post(path, body)).status, 409);
+  assert.equal(app.mails.length, 0);
+  assert.equal(await count('SELECT count(*) n FROM login_tokens'), 0);
+  assert.equal((await admin.get('/api/me')).json.user, null);
+  const row = (await pool().query(
+    `SELECT name, email, college, major, skills, diet, accepted_ai_policy AS "aiPolicy", accepted_waiver AS waiver
+       FROM users WHERE email = $1 AND email_verified_at IS NOT NULL`, [body.email],
+  )).rows[0];
+  assert.deepEqual(row, body);
+  const client = app.client();
+  await client.post('/api/auth/link', { email: body.email });
+  assert.equal(app.mails[0]!.kind, 'signin');
+  assert.equal((await client.post('/api/auth/redeem', { token: tokenFromLink(app.mails[0]!.link) })).status, 200);
+  assert.equal((await client.post('/api/projects', newProject())).status, 201);
+  await setPhase('vote');
+  assert.equal((await admin.post(path, validRegistration())).status, 403);
 });

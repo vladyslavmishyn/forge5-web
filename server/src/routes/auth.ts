@@ -68,26 +68,39 @@ export function authRoutes({ pool, sessions, config, mailer, limiters, stateCach
     });
   }
 
+  async function insertParticipant(c: Pick<typeof pool, 'query'>, body: z.infer<typeof registerSchema>, verified: boolean) {
+    const major = body.major?.trim() || 'Undeclared';
+    const diet = body.diet?.trim() ?? '';
+
+    const phase = await getPhase(c, 'FOR SHARE');
+    requirePhase(phase, ['reg', 'build'], 'Registration is closed.');
+    const ins = await c.query<{ id: number }>(
+      `INSERT INTO users (name, email, college, major, skills, diet, accepted_ai_policy, accepted_waiver, email_verified_at)
+       VALUES ($1, $2, $3, $4, $5, $6, true, true, CASE WHEN $7 THEN now() END)
+       ON CONFLICT (email) DO NOTHING
+       RETURNING id`,
+      [body.name, body.email, body.college, major, body.skills, diet, verified],
+    );
+    const id = ins.rows[0]?.id;
+    if (!id) throw conflict('This email is already registered.');
+    return id;
+  }
+
+  r.post('/admin/participants', async (req, res) => {
+    await sessions.requireAdmin(req, res);
+    const body = parse(registerSchema, req.body, REGISTER_MSG);
+    await withTx(pool, c => insertParticipant(c, body, true));
+    stateCache.invalidate();
+    res.status(201).json({ ok: true });
+  });
+
   r.post('/register', limiters.register, async (req, res) => {
     if (await sessions.user(req, res)) {
       throw conflict('You are already registered and signed in. Sign out from My account first.');
     }
     const body = parse(registerSchema, req.body, REGISTER_MSG);
-    const major = body.major?.trim() || 'Undeclared';
-    const diet = body.diet?.trim() ?? '';
-
     const result = await withTx(pool, async (c) => {
-      const phase = await getPhase(c, 'FOR SHARE');
-      requirePhase(phase, ['reg', 'build'], 'Registration is closed.');
-      const ins = await c.query<{ id: number }>(
-        `INSERT INTO users (name, email, college, major, skills, diet, accepted_ai_policy, accepted_waiver)
-         VALUES ($1, $2, $3, $4, $5, $6, true, true)
-         ON CONFLICT (email) DO NOTHING
-         RETURNING id`,
-        [body.name, body.email, body.college, major, body.skills, diet],
-      );
-      const id = ins.rows[0]?.id;
-      if (!id) throw conflict('This email is already registered. Use “Email me a sign-in link” below.');
+      const id = await insertParticipant(c, body, false);
       await sessions.startUserSession(res, id, c);
       const token = await issueToken(c, id, 'confirm');
       return { id, token };

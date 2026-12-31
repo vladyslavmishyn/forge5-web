@@ -5,6 +5,7 @@ import { Msg } from '../components/Msg';
 import { useFlash } from '../useFlash';
 
 interface Props {
+  assisted?: false;
   on: boolean;
   projectPrompt: boolean;
   team?: Project;
@@ -15,7 +16,15 @@ interface Props {
   goProjects: () => void;
 }
 
-export function Register({ on, projectPrompt, team, phase, me, onRegistered, onSignOut, goProjects }: Props) {
+interface AssistedProps {
+  assisted: true;
+  phase: Phase;
+  onCreated: () => Promise<void>;
+}
+
+export function Register(props: Props | AssistedProps) {
+  const { phase, assisted } = props;
+  const { on = true, projectPrompt, team, me, goProjects } = assisted ? {} : props;
   const [msg, flash] = useFlash();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -31,9 +40,9 @@ export function Register({ on, projectPrompt, team, phase, me, onRegistered, onS
   const [linkEmail, setLinkEmail] = useState('');
   const [linkErr, setLinkErr] = useState(false);
 
-  const user = me.user;
+  const user = me?.user;
   const open = phase === 'reg' || phase === 'build';
-  const needsVerify = !!user && me.verificationRequired && !user.emailVerified;
+  const needsVerify = !!user && me?.verificationRequired && !user.emailVerified;
 
   function resetForm() {
     setName('');
@@ -65,7 +74,7 @@ export function Register({ on, projectPrompt, team, phase, me, onRegistered, onS
     }
     setBusy(true);
     try {
-      const res = await api<Me>('/register', 'POST', {
+      const body = {
         name: name.trim(),
         email: email.trim(),
         college,
@@ -74,11 +83,19 @@ export function Register({ on, projectPrompt, team, phase, me, onRegistered, onS
         diet: diet.trim(),
         aiPolicy: true,
         waiver: true,
-      });
-      resetForm();
-      setJustRegistered(true);
-      flash('Registration accepted.');
-      await onRegistered(res);
+      };
+      if (props.assisted) {
+        await api('/admin/participants', 'POST', body);
+        resetForm();
+        flash(`Verified account created for ${body.name}.`);
+        await props.onCreated();
+      } else {
+        const res = await api<Me>('/register', 'POST', body);
+        resetForm();
+        setJustRegistered(true);
+        flash('Registration accepted.');
+        await props.onRegistered(res);
+      }
     } catch (err) {
       flash(errMsg(err), true);
     } finally {
@@ -88,7 +105,7 @@ export function Register({ on, projectPrompt, team, phase, me, onRegistered, onS
 
   async function handleSignOut() {
     try {
-      await onSignOut();
+      if (!props.assisted) await props.onSignOut();
       resetForm();
       setJustRegistered(false);
     } catch (err) {
@@ -116,12 +133,13 @@ export function Register({ on, projectPrompt, team, phase, me, onRegistered, onS
   return (
     <section className={'view' + (on ? ' on' : '')} id="v-reg">
       <div className="sec-h">
-        <h2>{user ? 'My account' : 'Register'}</h2>
+        <h2>{assisted ? 'Register a participant' : user ? 'My account' : 'Register'}</h2>
         {!user && projectPrompt && <div className="msg ok" role="alert">
           {open ? 'Register or sign in before you can post or join a project.' : 'Project changes are closed.'}
         </div>}
-        {!user && <button className="btn w sm" onClick={() => document.getElementById('f-link-email')?.focus()}>Already registered? Sign in ↓</button>}
-        {!user && <p>Two minutes. You do not need a team or an idea yet — you can pick both up in the first networking session.</p>}
+        {assisted && <p>Confirm the participant’s consent below. Their account will be verified immediately. They can request a sign-in link with this email.</p>}
+        {!assisted && !user && <button className="btn w sm" onClick={() => document.getElementById('f-link-email')?.focus()}>Already registered? Sign in ↓</button>}
+        {!assisted && !user && <p>Two minutes. You do not need a team or an idea yet — you can pick both up in the first networking session.</p>}
       </div>
       <Msg id="regMsg" state={msg} />
 
@@ -130,7 +148,7 @@ export function Register({ on, projectPrompt, team, phase, me, onRegistered, onS
           <div className="lk">🔒</div>
           <h3>Registration is closed</h3>
           <p>
-            {phase === 'vote'
+            {assisted ? 'Registration is available during registration and build.' : phase === 'vote'
               ? 'Teams are locked once voting starts. Already registered? Get a sign-in link below to vote.'
               : 'The event is over — thanks for coming. Already registered? You can still sign in below.'}
           </p>
@@ -191,8 +209,8 @@ export function Register({ on, projectPrompt, team, phase, me, onRegistered, onS
             <span><b>Waiver &amp; photo release</b>I accept the event waiver and agree to photographs during the closing session.</span>
           </label>
           <div style={{ display: 'flex', gap: '11px', flexWrap: 'wrap', marginTop: '6px' }}>
-            <button type="button" className="btn p" id="btnReg" onClick={register}>
-              Submit registration
+            <button type="button" className="btn p" id="btnReg" disabled={busy} onClick={register}>
+              {assisted ? 'Create verified account' : 'Submit registration'}
             </button>
           </div>
         </div>
@@ -218,7 +236,7 @@ export function Register({ on, projectPrompt, team, phase, me, onRegistered, onS
         </div>
       )}
 
-      {(!user || needsVerify) && (
+      {!assisted && (!user || needsVerify) && (
         <div className="card" style={{ marginTop: '20px', background: '#FBFAFF' }}>
           <h3 style={{ fontSize: '17px', textTransform: 'uppercase', marginBottom: '10px' }}>
             {user ? 'Confirm your email or get a new link' : 'Already registered?'}

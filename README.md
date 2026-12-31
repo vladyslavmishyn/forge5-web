@@ -59,15 +59,19 @@ that confirms the email and signs in on any device. "Email me a sign-in link" se
 link. The token lives in the URL fragment, so it never reaches server logs or `Referer`; the page redeems it
 with a POST (mail scanners that prefetch GET links cannot burn it).
 
+Under **Projects**, select **Request to join** to apply, or withdraw a pending request. Creators review applications in **Requests**. Approval adds the applicant to the roster and clears their other requests. Creators must stay until their teammates leave.
+
 Only confirmed accounts can manage teams, request equipment or vote. Recover access by requesting a new sign-in link. Redeeming a link ends previous sessions and invalidates older links. Production requires HTTPS, MAIL_FROM and either [Kenyon Gmail OAuth](docs/kenyon-gmail.md) or SMTP_URL.
 
 ## Admin usage
+
+Use **Organizer desk → Add participant** during registration or build after confirming the participant’s consent. The account is verified immediately without a confirmation email. The participant can request a normal sign-in link.
 
 The organizer desk shows searchable registrations, teams, the latest 200 email attempts and equipment requests. It refreshes every 15 seconds while visible.
 
 1. Go to `/admin` and enter `ADMIN_PASSWORD` (12-hour admin session, separate from any student session).
 2. The header then shows the phase control: **1 · Register → 2 · Build → 3 · Vote → 4 · Results**.
-   - Register/Build: registration, creating/joining/leaving teams and equipment requests are open.
+   - Register/Build: registration, project creation, join requests, decisions, departures and equipment requests are open.
    - Vote: teams lock, each student casts up to 3 votes (not for their own team).
    - Results: the tally is revealed. Vote counts are never exposed before this phase.
 3. The **Admin** tab lists equipment pick lists per team — **Print pick lists** prints them,
