@@ -1,5 +1,9 @@
 import { useState } from 'react';
-import { projectCode } from '../../../shared/constants';
+import { Register, type Participant } from './Register';
+import { api, errMsg } from '../api';
+import { Msg } from '../components/Msg';
+import { useFlash } from '../useFlash';
+import { projectCode, type Phase } from '../../../shared/constants';
 
 export interface Overview {
   people: { id: number; name: string; email: string; college: string; teamId: number | null; verified: boolean; createdAt: string }[];
@@ -10,8 +14,29 @@ export interface Overview {
 const kinds = { test: 'Delivery test', confirm: 'Confirmation', signin: 'Sign-in link', reminder: 'Event reminder' };
 const date = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
-export function OrganizerList({ data, tab }: { data: Overview; tab: 'Registrations' | 'Teams' | 'Email' }) {
+export function OrganizerList({ data, tab, phase, refresh }: { phase: Phase; refresh: () => Promise<void>; data: Overview; tab: 'Registrations' | 'Teams' | 'Email' }) {
   const [search, setSearch] = useState('');
+  const [editing, setEditing] = useState<Participant | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [msg, flash] = useFlash();
+  async function edit(id: number) {
+    setLoading(true);
+    try {
+      setEditing(await api<Participant>(`/admin/participants/${id}`));
+      window.scrollTo(0, 0);
+    } catch (err) {
+      flash(errMsg(err), true);
+    } finally {
+      setLoading(false);
+    }
+  }
+  if (editing) return <Register assisted phase={phase} participant={editing} onCancel={() => setEditing(null)}
+    onCreated={async () => {
+      await refresh();
+      setEditing(null);
+      flash('Participant updated.');
+      window.scrollTo(0, 0);
+    }} />;
   const teams = new Map(data.teams.map((team) => [team.id, team.title]));
   const rows = tab === 'Registrations' ? data.people.map((p) => ({
     id: p.id, title: p.name, detail: [p.email, p.college, p.teamId ? teams.get(p.teamId) : 'No team', date(p.createdAt)].join(' · '),
@@ -25,6 +50,7 @@ export function OrganizerList({ data, tab }: { data: Overview; tab: 'Registratio
   }));
   const visible = rows.filter((r) => [r.title, r.detail, r.badge].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
   return <div className="no-print">
+    <Msg state={msg} />
     <div className="field">
       <label className="lb" htmlFor="admin-search">Search {tab.toLowerCase()}</label>
       <input id="admin-search" type="search" value={search} onChange={(e) => setSearch(e.target.value)} />
@@ -34,6 +60,8 @@ export function OrganizerList({ data, tab }: { data: Overview; tab: 'Registratio
     {visible.map((row) => <div className="rrow organizer-row" key={row.id}>
       <div className="rt"><b>{row.title}</b><small>{row.detail}</small></div>
       <span className="tag" data-status={row.badge}>{row.badge}</span>
+      {tab === 'Registrations' && <button type="button" className="btn w sm" aria-label={`Edit ${row.title}`}
+        disabled={loading || (phase !== 'reg' && phase !== 'build')} onClick={() => edit(row.id)}>Edit</button>}
     </div>)}
   </div>;
 }

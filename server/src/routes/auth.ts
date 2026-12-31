@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { normalizeEmail, INSTITUTIONS, SKILLS } from '../../../shared/constants.js';
 import { withTx } from '../db.js';
-import { bad, conflict, hashToken, newToken, parse, text } from '../http.js';
+import { bad, conflict, idParam, notFound, hashToken, newToken, parse, text } from '../http.js';
 import type { Mail } from '../mailer.js';
 import { getPhase, requirePhase } from '../sessions.js';
 import type { Deps } from '../app.js';
@@ -94,6 +94,39 @@ export function authRoutes({ pool, sessions, config, mailer, limiters, stateCach
     res.status(201).json({ ok: true });
   });
 
+  r.get('/admin/participants/:id', async (req, res) => {
+    await sessions.requireAdmin(req, res);
+    const result = await pool.query(
+      'SELECT id, name, email, college, major, skills, diet FROM users WHERE id = $1',
+      [idParam(req.params.id)],
+    );
+    if (!result.rows[0]) throw notFound('Participant not found.');
+    res.json(result.rows[0]);
+  });
+
+  const editSchema = registerSchema.omit({ aiPolicy: true, waiver: true });
+  r.put('/admin/participants/:id', async (req, res) => {
+    await sessions.requireAdmin(req, res);
+    const id = idParam(req.params.id);
+    const body = parse(editSchema, req.body, REGISTER_MSG);
+    await withTx(pool, async c => {
+      requirePhase(await getPhase(c, 'FOR SHARE'), ['reg', 'build'], 'Registration is closed.');
+      const current = await c.query('SELECT email FROM users WHERE id = $1 FOR UPDATE', [id]);
+      if (!current.rows[0]) throw notFound('Participant not found.');
+      await c.query(
+        `UPDATE users SET name = $2, email = $3, college = $4, major = $5, skills = $6, diet = $7
+          WHERE id = $1`,
+        [id, body.name, body.email, body.college, body.major?.trim() || 'Undeclared', body.skills, body.diet?.trim() ?? ''],
+      );
+      if (current.rows[0].email !== body.email) {
+        await c.query('DELETE FROM login_tokens WHERE user_id = $1', [id]);
+        await c.query('DELETE FROM sessions WHERE user_id = $1', [id]);
+      }
+    });
+    stateCache.invalidate();
+    res.json({ ok: true });
+  });
+
   r.post('/register', limiters.register, async (req, res) => {
     if (await sessions.user(req, res)) {
       throw conflict('You are already registered and signed in. Sign out from My account first.');
@@ -135,7 +168,7 @@ export function authRoutes({ pool, sessions, config, mailer, limiters, stateCach
     const ins = await pool.query<{ user_id: number }>(
       `INSERT INTO login_tokens (token_hash, user_id, purpose, expires_at)
        SELECT $1, u.id, 'signin', now() + make_interval(secs => $3)
-         FROM users u WHERE u.email = $2
+         FROM users u WHERE u.email = $2 FOR SHARE
        RETURNING user_id`,
       [hashToken(token), email, SIGNIN_TTL_S],
     );

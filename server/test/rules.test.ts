@@ -604,3 +604,42 @@ test('admin registration stores a normal verified participant without issuing a 
   await setPhase('vote');
   assert.equal((await admin.post(path, validRegistration())).status, 403);
 });
+
+test('admin edits preserve membership and verification and revoke access only on email changes', async () => {
+  const user = await seedUser(app);
+  const other = await seedUser(app, { verified: false });
+  const team = await seedProject({ members: [user.id] });
+  const admin = await app.admin();
+  const path = '/api/admin/participants/' + user.id;
+  const profile = { name: 'Updated Participant', email: user.email, college: 'Oberlin College',
+    major: 'Music', skills: ['Audio'], diet: 'private diet' };
+  for (const client of [app.client(), user.client]) {
+    assert.equal((await client.get(path)).status, 401);
+    assert.equal((await client.put(path, profile)).status, 401);
+  }
+  assert.equal((await admin.put(path, { ...profile, verified: true })).status, 400);
+  assert.equal((await admin.put(path, { ...profile, college: 'unknown' })).status, 400);
+  assert.equal((await admin.put(path, { ...profile, email: other.email })).status, 409);
+  await app.client().post('/api/auth/link', { email: user.email });
+  const token = tokenFromLink(app.mails[0]!.link);
+  await app.client().get('/api/state');
+  assert.equal((await admin.put(path, profile)).status, 200);
+  assert.deepEqual((await admin.get(path)).json, { id: user.id, ...profile });
+  const state = await app.client().get('/api/state');
+  assert.equal(state.json.projects[0].members[0].name, profile.name);
+  assert.doesNotMatch(state.text, /private diet/);
+  assert.equal((await user.client.get('/api/me')).json.user.projectId, team);
+  await setPhase('build');
+  const updated = { ...profile, email: 'NewAddress@example.com' };
+  assert.equal((await admin.put(path, updated)).status, 200);
+  assert.equal((await user.client.get('/api/me')).json.user, null);
+  assert.equal((await app.client().post('/api/auth/redeem', { token })).status, 400);
+  const person = (await admin.get('/api/admin/overview')).json.people.find((p: {id: number}) => p.id === user.id);
+  assert.equal(person.email, updated.email.toLowerCase());
+  assert.equal(person.verified, true);
+  assert.equal(person.teamId, team);
+  for (const phase of ['vote', 'result'] as const) {
+    await setPhase(phase);
+    assert.equal((await admin.put(path, profile)).status, 403);
+  }
+});

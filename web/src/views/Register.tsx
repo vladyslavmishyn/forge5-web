@@ -16,7 +16,19 @@ interface Props {
   goProjects: () => void;
 }
 
+export interface Participant {
+  id: number;
+  name: string;
+  email: string;
+  college: string;
+  major: string;
+  skills: string[];
+  diet: string;
+}
+
 interface AssistedProps {
+  participant?: Participant;
+  onCancel?: () => void;
   assisted: true;
   phase: Phase;
   onCreated: () => Promise<void>;
@@ -25,15 +37,18 @@ interface AssistedProps {
 export function Register(props: Props | AssistedProps) {
   const { phase, assisted } = props;
   const { on = true, projectPrompt, team, me, goProjects } = assisted ? {} : props;
+  const editing = assisted ? props.participant : undefined;
   const [msg, flash] = useFlash();
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const [college, setCollege] = useState('');
-  const [major, setMajor] = useState('');
-  const [diet, setDiet] = useState('');
+  const [name, setName] = useState(editing?.name ?? '');
+  const [email, setEmail] = useState(editing?.email ?? '');
+  const [college, setCollege] = useState(editing?.college ?? '');
+  const [major, setMajor] = useState(editing?.major ?? '');
+  const [diet, setDiet] = useState(editing?.diet ?? '');
   const [ai, setAi] = useState(false);
   const [waiver, setWaiver] = useState(false);
-  const [skills, setSkills] = useState<Record<string, boolean>>({});
+  const [skills, setSkills] = useState<Record<string, boolean>>(
+    () => Object.fromEntries((editing?.skills ?? []).map(skill => [skill, true])),
+  );
   const [errs, setErrs] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
   const [justRegistered, setJustRegistered] = useState(false);
@@ -68,22 +83,26 @@ export function Register(props: Props | AssistedProps) {
       flash('Name, a valid email address, and an institution are required.', true);
       return;
     }
-    if (!ai || !waiver) {
+    if (!editing && (!ai || !waiver)) {
       flash('You need to accept the AI credit policy and the waiver.', true);
       return;
     }
     setBusy(true);
     try {
-      const body = {
+      const profile = {
         name: name.trim(),
         email: email.trim(),
         college,
         major: major.trim(),
         skills: SKILLS.filter((s) => skills[s]),
         diet: diet.trim(),
-        aiPolicy: true,
-        waiver: true,
       };
+      if (props.assisted && editing) {
+        await api(`/admin/participants/${editing.id}`, 'PUT', profile);
+        await props.onCreated();
+        return;
+      }
+      const body = { ...profile, aiPolicy: true, waiver: true };
       if (props.assisted) {
         await api('/admin/participants', 'POST', body);
         resetForm();
@@ -133,11 +152,12 @@ export function Register(props: Props | AssistedProps) {
   return (
     <section className={'view' + (on ? ' on' : '')} id="v-reg">
       <div className="sec-h">
-        <h2>{assisted ? 'Register a participant' : user ? 'My account' : 'Register'}</h2>
+        <h2>{editing ? 'Edit participant' : assisted ? 'Register a participant' : user ? 'My account' : 'Register'}</h2>
         {!user && projectPrompt && <div className="msg ok" role="alert">
           {open ? 'Register or sign in before you can post or join a project.' : 'Project changes are closed.'}
         </div>}
-        {assisted && <p>Confirm the participant’s consent below. Their account will be verified immediately. They can request a sign-in link with this email.</p>}
+        {editing && <p>Editing {editing.name}. Changing the email transfers sign-in access to the new address and invalidates existing sessions and links.</p>}
+        {assisted && !editing && <p>Confirm the participant’s consent below. Their account will be verified immediately. They can request a sign-in link with this email.</p>}
         {!assisted && !user && <button className="btn w sm" onClick={() => document.getElementById('f-link-email')?.focus()}>Already registered? Sign in ↓</button>}
         {!assisted && !user && <p>Two minutes. You do not need a team or an idea yet — you can pick both up in the first networking session.</p>}
       </div>
@@ -200,6 +220,7 @@ export function Register(props: Props | AssistedProps) {
             <input type="text" id="f-diet" placeholder="Vegetarian, none, etc." maxLength={120} value={diet}
               onChange={(e) => setDiet(e.target.value)} />
           </div>
+          {!editing && <>
           <label className="check">
             <input type="checkbox" id="f-ai" checked={ai} onChange={(e) => setAi(e.target.checked)} />
             <span><b>AI credit policy</b>I will credit every AI tool I use in my submission.</span>
@@ -208,13 +229,16 @@ export function Register(props: Props | AssistedProps) {
             <input type="checkbox" id="f-waiver" checked={waiver} onChange={(e) => setWaiver(e.target.checked)} />
             <span><b>Waiver &amp; photo release</b>I accept the event waiver and agree to photographs during the closing session.</span>
           </label>
+          </>}
           <div style={{ display: 'flex', gap: '11px', flexWrap: 'wrap', marginTop: '6px' }}>
             <button type="button" className="btn p" id="btnReg" disabled={busy} onClick={register}>
-              {assisted ? 'Create verified account' : 'Submit registration'}
+              {editing ? 'Save changes' : assisted ? 'Create verified account' : 'Submit registration'}
             </button>
+            {assisted && editing && <button type="button" className="btn w" disabled={busy} onClick={props.onCancel}>Cancel</button>}
           </div>
         </div>
       )}
+      {assisted && editing && !open && <button className="btn w" onClick={props.onCancel}>Back to registrations</button>}
 
       {user && (
         <div id="regDone" className="card profile">

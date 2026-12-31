@@ -138,7 +138,7 @@ export function Admin({ phase, isAdmin, onAuthChange }: Props) {
 
       {tab === 'Add participant' ? (
         <Register assisted phase={phase} onCreated={async () => { await Promise.all([load(), onAuthChange()]); }} />
-      ) : tab !== 'Equipment' ? overview && <OrganizerList key={tab} data={overview} tab={tab} /> : requests === null ? (
+      ) : tab !== 'Equipment' ? overview && <OrganizerList phase={phase} refresh={async () => { await Promise.all([load(), onAuthChange()]); }} key={tab} data={overview} tab={tab} /> : requests === null ? (
         <div className="card"><b>Loading…</b></div>
       ) : byTeam.size === 0 ? (
         <div className="card"><b>No open equipment requests.</b></div>
