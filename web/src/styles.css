@@ -114,7 +114,7 @@ button.btn[disabled]{background:#DCD7EA;color:#7A7391;cursor:not-allowed;box-sha
 /* ----------------------------------------------------------------- form */
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:15px}
 .field{margin-bottom:15px}
-label.lb{display:block;font-size:11px;font-weight:800;letter-spacing:.13em;text-transform:uppercase;margin-bottom:5px}
+label.lb,.team-editor .lb{display:block;font-size:11px;font-weight:800;letter-spacing:.13em;text-transform:uppercase;margin-bottom:5px}
 input[type=text],input[type=email],select,textarea{
   width:100%;font-family:'Archivo',sans-serif;font-size:15px;font-weight:600;padding:10px 12px;
   border:3px solid var(--ink);background:var(--white);color:var(--ink);outline:none}
@@ -273,3 +273,10 @@ input[type=password]{
 .team-inventory ul{display:flex;gap:8px;flex-wrap:wrap;list-style:none;margin-top:14px}
 .team-inventory li{background:var(--lime);border:2px solid var(--ink);padding:5px 10px;font-size:14px}
 .qty button:disabled{background:#e9e5f2;color:#746d82;cursor:not-allowed}
+
+.team-editor fieldset{min-width:0;border:0;padding:0;margin:18px 0}
+.team-editor .field{display:block;min-width:0}
+.team-editor .rrow{flex-wrap:wrap;box-shadow:none}
+.team-editor .rt{overflow-wrap:anywhere;flex-basis:190px}
+.team-editor .rrow label{font-size:14px;font-weight:700;cursor:pointer}
+.team-editor .rrow input[type=radio]{width:auto;accent-color:var(--purple)}

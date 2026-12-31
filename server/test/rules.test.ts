@@ -701,3 +701,83 @@ describe('organizer team assignment', () => {
     assert.equal(await count('SELECT count(*) n FROM users WHERE project_id = $1', [team]), 2);
   });
 });
+
+describe('organizer project editor', () => {
+  const path = '/api/admin/projects';
+  const draft = (members: number[] = []) => newProject({ memberIds: members, ownerId: members[0] ?? null });
+
+  test('admin creates and edits a roster, transfers ownership, and protects private data and stale edits', async () => {
+    const admin = await app.admin();
+    const a = await seedUser(app);
+    const b = await seedUser(app);
+    const c = await seedUser(app);
+    const body = draft([a.id, b.id]);
+    assert.equal((await app.client().post(path, body)).status, 401);
+    assert.equal((await a.client.post(path, body)).status, 401);
+    const created = await admin.post(path, body);
+    assert.equal(created.status, 201, created.text);
+    const id = created.json.id;
+    const url = path + '/' + id;
+    const getTeam = async () => (await admin.get('/api/admin/overview')).json.teams.find((t: { id: number }) => t.id === id);
+    const team = await getTeam();
+    assert.deepEqual(team.memberIds, [a.id, b.id]);
+    assert.equal(team.ownerId, a.id);
+    const changes = { ...draft([b.id, c.id]), version: team.version, title: 'Revised', cap: 2, need: 'Audio' };
+    assert.equal((await a.client.put(url, changes)).status, 401);
+    assert.equal((await c.client.post(`/api/projects/${id}/join`, {})).status, 200);
+    await app.client().get('/api/state');
+    const saved = await admin.put(url, changes);
+    assert.equal(saved.status, 200, saved.text);
+    assert.equal((await a.client.get('/api/me')).json.user.projectId, null);
+    assert.equal((await b.client.get('/api/me')).json.user.managedProject.id, id);
+    assert.deepEqual((await c.client.get('/api/me')).json.user.pendingProjects, []);
+    const pub = (await app.client().get('/api/state')).json.projects[0];
+    assert.equal(pub.title, changes.title);
+    assert.equal(pub.members.length, 2);
+    assert.equal(pub.need, 'Audio');
+    assert.equal(pub.ownerId, undefined);
+    assert.equal(pub.memberIds, undefined);
+    assert.equal(pub.version, undefined);
+    assert.equal((await admin.put(url, changes)).status, 409);
+    const latest = await getTeam();
+    await c.client.post(`/api/projects/${id}/leave`, {});
+    assert.equal((await admin.put(url, { ...changes, version: latest.version })).status, 409);
+  });
+
+  test('validates membership, ownership, fields, cap, phase and equipment before committing', async () => {
+    const admin = await app.admin();
+    const a = await seedUser(app);
+    const b = await seedUser(app);
+    const c = await seedUser(app);
+    const pending = await seedUser(app, { verified: false });
+    for (const body of [
+      { ...draft(), fields: ['cs'] }, draft([a.id, a.id]), { ...draft([a.id]), ownerId: b.id },
+      { ...draft([a.id, b.id, c.id]), cap: 2 },
+    ]) assert.equal((await admin.post(path, body)).status, 400);
+    assert.equal((await admin.post(path, draft([pending.id]))).status, 409);
+    assert.equal(await count('SELECT count(*) n FROM projects'), 0);
+    await setPhase('build');
+    const id = await seedProject({ members: [a.id, b.id] });
+    const url = path + '/' + id;
+    const team = (await admin.get('/api/admin/overview')).json.teams[0];
+    const change = { ...draft([a.id]), version: team.version };
+    assert.equal((await a.client.post('/api/equipment/requests', { items: { led: 1 } })).status, 201);
+    assert.equal((await admin.put(url, change)).status, 409);
+    assert.equal((await b.client.get('/api/me')).json.user.projectId, id);
+    assert.equal((await admin.get('/api/admin/overview')).json.teams[0].title, team.title);
+    assert.equal((await admin.put(url, { ...change, memberIds: [a.id, c.id] })).status, 200);
+    for (const phase of ['vote', 'result'] as const) {
+      await setPhase(phase);
+      assert.equal((await admin.post(path, draft())).status, 403);
+      assert.equal((await admin.put(url, change)).status, 403);
+    }
+  });
+
+  test('competing projects cannot claim the same participant', async () => {
+    const admin = await app.admin();
+    const user = await seedUser(app);
+    const results = await Promise.all([1, 2].map(() => admin.post(path, draft([user.id]))));
+    assert.deepEqual(results.map(r => r.status).sort(), [201, 409]);
+    assert.equal(await count('SELECT count(*) n FROM projects'), 1);
+  });
+});

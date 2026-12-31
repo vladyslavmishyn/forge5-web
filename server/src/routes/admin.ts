@@ -1,3 +1,4 @@
+import { adminProjects, teamSnapshot } from './admin-projects.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { PHASES, projectCode } from '../../../shared/constants.js';
@@ -11,7 +12,8 @@ export function csvCell(v: unknown): string {
   return '"' + s.replace(/"/g, '""') + '"';
 }
 
-export function adminRoutes({ pool, sessions, config, limiters, stateCache }: Deps): Router {
+export function adminRoutes(deps: Deps): Router {
+  const { pool, sessions, config, limiters, stateCache } = deps;
   const r = Router();
 
   r.post('/login', limiters.adminLogin, async (req, res) => {
@@ -37,6 +39,8 @@ export function adminRoutes({ pool, sessions, config, limiters, stateCache }: De
     next();
   });
 
+  r.use('/projects', adminProjects(deps));
+
   r.put('/phase', async (req, res) => {
     const { phase } = parse(z.object({ phase: z.enum(PHASES) }).strict(), req.body, {
       phase: 'Unknown phase.',
@@ -51,7 +55,7 @@ export function adminRoutes({ pool, sessions, config, limiters, stateCache }: De
       pool.query(`SELECT id, name, email, college, project_id AS "teamId",
                          email_verified_at IS NOT NULL AS verified, created_at AS "createdAt"
                     FROM users ORDER BY id DESC`),
-      pool.query('SELECT id, title, cap FROM projects ORDER BY id DESC'),
+      pool.query(teamSnapshot + ' ORDER BY p.id DESC'),
       pool.query(`SELECT id, recipient, kind, transport, created_at AS "createdAt",
                          CASE WHEN status='Sending' AND created_at < now() - interval '10 minutes'
                               THEN 'Unknown' ELSE status END AS status

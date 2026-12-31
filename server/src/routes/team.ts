@@ -10,7 +10,7 @@ import type { Deps } from '../app.js';
 
 const TEAMS_LOCKED = 'Teams are locked once voting starts.';
 
-const projectSchema = z
+export const projectSchema = z
   .object({
     title: text(1, 80),
     blurb: paragraph(1, 280),
@@ -23,7 +23,7 @@ const projectSchema = z
   })
   .strict();
 
-const PROJECT_MSG: Record<string, string> = {
+export const PROJECT_MSG: Record<string, string> = {
   title: 'A title is required (up to 80 characters).',
   blurb: 'A one-line pitch is required (up to 280 characters).',
   fields: 'Pick at least two fields — Forge5 projects are interdisciplinary by rule.',
