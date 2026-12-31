@@ -781,3 +781,67 @@ describe('organizer project editor', () => {
     assert.equal(await count('SELECT count(*) n FROM projects'), 1);
   });
 });
+
+describe('per-team join request availability', () => {
+  test('only the verified creator can toggle the participant control, preserving pending requests', async () => {
+    const owner = await seedUser(app);
+    const mate = await seedUser(app);
+    const a = await seedUser(app);
+    const b = await seedUser(app);
+    const unverified = await seedUser(app, { verified: false });
+    const id = await seedProject({ members: [owner.id, mate.id], cap: 5 });
+    const base = `/api/projects/${id}`;
+    const status = base + '/requests/status';
+    const toggle = (open: boolean) => owner.client.post(status, { open });
+    const approve = await prepareApproval(owner, a, id);
+    assert.equal((await b.client.post(base + '/join', {})).status, 200);
+    assert.equal((await app.client().post(status, { open: false })).status, 401);
+    for (const user of [mate, b, unverified]) {
+      assert.equal((await user.client.post(status, { open: false })).status, 403);
+    }
+    assert.equal((await owner.client.post(status, { open: 'false' })).status, 400);
+    assert.equal((await app.client().get('/api/state')).json.stats.seats, 3);
+    assert.equal((await toggle(false)).status, 200);
+    const closed = (await app.client().get('/api/state')).json;
+    assert.equal(closed.stats.seats, 0);
+    assert.equal(closed.projects[0].requestsOpen, false);
+    assert.equal((await b.client.post(base + '/withdraw', {})).status, 200);
+    assert.equal((await b.client.post(base + '/join', {})).status, 409);
+    assert.equal((await approve()).status, 200);
+    for (const phase of ['vote', 'result'] as const) {
+      await setPhase(phase);
+      assert.equal((await toggle(true)).status, 403);
+    }
+    await setPhase('build');
+    assert.equal((await toggle(true)).status, 200);
+    assert.equal((await b.client.post(base + '/join', {})).status, 200);
+    assert.equal((await app.client().get('/api/state')).json.stats.seats, 2);
+  });
+
+  test('admin can close and reopen independently per team without overriding newer creator changes', async () => {
+    const admin = await app.admin();
+    const owner = await seedUser(app);
+    const applicant = await seedUser(app);
+    const other = await seedProject({ members: [(await seedUser(app)).id] });
+    const draft = newProject({ memberIds: [owner.id], ownerId: owner.id, requestsOpen: false });
+    const created = await admin.post('/api/admin/projects', draft);
+    assert.equal(created.status, 201);
+    const id = created.json.id;
+    const url = '/api/admin/projects/' + id;
+    const base = '/api/projects/' + id;
+    const read = async () => (await admin.get('/api/admin/overview')).json.teams.find((t: { id: number }) => t.id === id);
+    const initial = await read();
+    assert.equal(initial.requestsOpen, false);
+    assert.equal((await applicant.client.post(base + '/join', {})).status, 409);
+    assert.equal((await applicant.client.post(`/api/projects/${other}/join`, {})).status, 200);
+    assert.equal((await admin.put(url, { ...draft, version: initial.version, requestsOpen: true })).status, 200);
+    const open = await read();
+    assert.equal(open.requestsOpen, true);
+    assert.equal((await admin.put(url, { ...draft, version: open.version })).status, 200);
+    const closed = await read();
+    assert.equal(closed.requestsOpen, false);
+    assert.equal((await owner.client.post(base + '/requests/status', { open: true })).status, 200);
+    assert.equal((await admin.put(url, { ...draft, version: closed.version })).status, 409);
+    assert.equal((await applicant.client.post(base + '/join', {})).status, 200);
+  });
+});

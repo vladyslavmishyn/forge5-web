@@ -11,6 +11,7 @@ export interface Project {
   blurb: string;
   fields: string[];
   cap: number;
+  requestsOpen: boolean;
   need: string;
   members: Member[];
 }

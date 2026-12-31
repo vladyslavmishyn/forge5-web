@@ -34,10 +34,24 @@ export function Projects({ on, state, me, refresh, goRegister, goEquipment }: Pr
   const managed = user?.managedProject;
   const project = state.projects.find(p => p.id === managed?.id);
   const list = state.projects.filter((p) => {
-    if (filter === 'open') return p.members.length < p.cap;
+    if (filter === 'open') return p.requestsOpen && p.members.length < p.cap;
     if (filter === 'mine') return p.id === myTeam;
     return true;
   });
+
+  async function changeRequests() {
+    if (!project || locked || busy) return;
+    setBusy(true);
+    try {
+      await api(`/projects/${project.id}/requests/status`, 'POST', { open: !project.requestsOpen });
+      flash(project.requestsOpen ? 'New join requests closed.' : 'Join requests reopened.');
+    } catch (err) {
+      flash(errMsg(err), true);
+    } finally {
+      await refresh();
+      setBusy(false);
+    }
+  }
 
   async function decide(id: number, action: 'approve' | 'reject') {
     if (!managed || busy || locked) return;
@@ -224,6 +238,12 @@ export function Projects({ on, state, me, refresh, goRegister, goEquipment }: Pr
         <section className="card">
           <h3>Requests for {project.title}</h3>
           <p>Only you can review these applications. {project.members.length} of {project.cap} seats filled.</p>
+          <div className="filters">
+            <span>New requests are {project.requestsOpen ? 'open' : 'closed'}. Pending requests stay available for review.</span>
+            <button type="button" className="btn w sm" disabled={locked || busy} onClick={changeRequests}>
+              {project.requestsOpen ? 'Close join requests' : 'Reopen join requests'}
+            </button>
+          </div>
           {!managed.applications.length && <p>No pending requests.</p>}
           {managed.applications.map(a => (
             <div className="filters" key={a.id}>
@@ -284,6 +304,8 @@ function ProjectCard({
           <span className="mine">Your team</span>
         ) : locked ? (
           <span className="full">Teams locked</span>
+        ) : !p.requestsOpen ? (
+          <span className="full">Requests closed</span>
         ) : full ? (
           <span className="full">Team full</span>
         ) : (
@@ -333,8 +355,8 @@ function ProjectCard({
             <button type="button" className="btn w sm" onClick={onEquipment}>Equipment →</button>
           </>
         ) : (
-          <button type="button" className="btn sm" disabled={locked || (full && !pending) || !!myTeam} onClick={onJoin}>
-            {pending ? 'Pending · Withdraw request' : full ? 'Full' : myTeam ? 'Already on a team' : 'Request to join'}
+          <button type="button" className="btn sm" disabled={locked || ((full || !p.requestsOpen) && !pending) || !!myTeam} onClick={onJoin}>
+            {pending ? 'Pending · Withdraw request' : !p.requestsOpen ? 'Closed' : full ? 'Full' : myTeam ? 'Already on a team' : 'Request to join'}
           </button>
         )}
       </div>

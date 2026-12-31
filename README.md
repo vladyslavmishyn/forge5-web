@@ -67,6 +67,8 @@ Only confirmed accounts can manage teams, request equipment or vote. Recover acc
 
 Use **Organizer desk → Add participant** during registration or build after confirming the participant’s consent. The account is verified immediately without a confirmation email. The participant can request a normal sign-in link.
 
+Creators can close or reopen new applications under **Projects → Requests**. Organizers can change **Accept new join requests** under **Teams → Edit**. Closing a team hides its open seats and blocks new applications. Existing requests can still be withdrawn or reviewed, and organizers can still assign members.
+
 Under **Teams**, choose **New project** or **Edit** to manage project details, capacity, the roster and the creator who reviews applications. Only verified participants without another team can be added. Empty projects can be saved without a creator. Changes take effect together when you save during registration or build.
 
 Under **Registrations → Edit → Team**, choose a project or **No team** and save. During registration and build, organizers can assign verified participants directly. Assignment clears pending applications. The first person assigned to an empty project becomes its creator. Removing the last member here keeps the project available for reassignment.

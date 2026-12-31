@@ -12,12 +12,13 @@ const memberId = z.number().int().positive();
 const roster = projectSchema.extend({
   memberIds: z.array(memberId).max(TEAM_CAP_MAX),
   ownerId: memberId.nullable(),
+  requestsOpen: z.boolean().optional(),
 });
 const update = roster.extend({ version: z.string().min(1).max(256) });
 
 // Project edits change xmin. Joins and departures change the ordered roster.
 export const teamSnapshot = `
-  SELECT p.id, p.title, p.blurb, p.fields, p.cap, p.need, p.created_by AS "ownerId",
+  SELECT p.id, p.title, p.blurb, p.fields, p.cap, p.need, p.requests_open AS "requestsOpen", p.created_by AS "ownerId",
          array_to_json(m.ids) AS "memberIds", p.xmin::text || ':' || m.ids::text AS version
     FROM projects p
     CROSS JOIN LATERAL (
@@ -63,8 +64,9 @@ export function adminProjects({ pool, stateCache }: Deps) {
         throw conflict('Every member must be verified and available. Move participants from other teams in Registrations.');
       }
       await c.query(
-        'UPDATE projects SET title=$1, blurb=$2, fields=$3, cap=$4, need=$5, created_by=$6 WHERE id=$7',
-        [...values, ownerId, projectId],
+        `UPDATE projects SET title=$1, blurb=$2, fields=$3, cap=$4, need=$5, created_by=$6,
+           requests_open=COALESCE($8, requests_open) WHERE id=$7`,
+        [...values, ownerId, projectId, body.requestsOpen],
       );
       const removed = await c.query(
         `UPDATE users SET project_id = NULL, team_joined_at = NULL

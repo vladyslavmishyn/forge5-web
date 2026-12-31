@@ -22,6 +22,7 @@ export function TeamEditor({ team, people, locked, cancel, saved }: Props) {
   const [blurb, setBlurb] = useState(team?.blurb ?? '');
   const [need, setNeed] = useState(team?.need ?? '');
   const [fields, setFields] = useState(team?.fields ?? []);
+  const [requestsOpen, setRequestsOpen] = useState(team?.requestsOpen ?? true);
   const [cap, setCap] = useState(team?.cap ?? 4);
   const [members, setMembers] = useState(team?.memberIds ?? []);
   const [owner, setOwner] = useState(team?.ownerId ?? null);
@@ -37,7 +38,7 @@ export function TeamEditor({ team, people, locked, cancel, saved }: Props) {
     setBusy(true);
     setError('');
     try {
-      const body = { title, blurb, need, fields, cap, memberIds: members, ownerId: owner };
+      const body = { title, blurb, need, fields, cap, requestsOpen, memberIds: members, ownerId: owner };
       if (team) await api(`/admin/projects/${team.id}`, 'PUT', { ...body, version: team.version });
       else await api('/admin/projects', 'POST', body);
       await saved();
@@ -74,6 +75,10 @@ export function TeamEditor({ team, people, locked, cancel, saved }: Props) {
           </select>
         </label>
       </div>
+      <label className="check">
+        <input type="checkbox" checked={requestsOpen} onChange={e => setRequestsOpen(e.target.checked)} />
+        <span><b>Accept new join requests</b>Closing requests keeps pending applications and allows direct admin assignments.</span>
+      </label>
       <h3>Team · {members.length} / {cap}</h3>
       <p className="resend-help">The creator reviews join requests. Adding a member clears their pending requests when you save.</p>
       {members.map(id => {

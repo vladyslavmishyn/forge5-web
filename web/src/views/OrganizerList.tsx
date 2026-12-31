@@ -56,7 +56,8 @@ export function OrganizerList({ data, tab, phase, refresh }: { phase: Phase; ref
   })) : tab === 'Teams' ? data.teams.map((team) => {
     const members = data.people.filter((p) => p.teamId === team.id);
     return { id: team.id, title: projectCode(team.id) + ' · ' + team.title,
-      detail: members.map((p) => p.name).join(', ') || 'No members', badge: members.length + ' / ' + team.cap };
+      detail: (team.requestsOpen ? '' : 'Requests closed · ') + (members.map((p) => p.name).join(', ') || 'No members'),
+      badge: members.length + ' / ' + team.cap };
   }) : data.mail.map((m) => ({
     id: m.id, title: m.recipient, detail: [kinds[m.kind], m.transport, date(m.createdAt)].join(' · '), badge: m.status,
   }));

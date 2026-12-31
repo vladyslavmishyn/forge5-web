@@ -120,10 +120,11 @@ export async function loadPublicState(pool: Deps['pool']) {
       blurb: string;
       fields: string[];
       cap: number;
+      requests_open: boolean;
       need: string;
       members: { name: string; college: string }[];
     }>(
-      `SELECT p.id, p.title, p.blurb, p.fields, p.cap, p.need,
+      `SELECT p.id, p.title, p.blurb, p.fields, p.cap, p.need, p.requests_open,
               COALESCE(
                 json_agg(json_build_object('name', u.name, 'college', u.college)
                          ORDER BY u.team_joined_at, u.id) FILTER (WHERE u.id IS NOT NULL),
@@ -147,7 +148,7 @@ export async function loadPublicState(pool: Deps['pool']) {
   // The public roster includes verified members only. Empty and solo projects are ideas,
   // not formed teams; use the same snapshot for the team counter and open seats.
   const teams = projects.rows.filter((p) => p.members.length >= TEAM_CAP_MIN).length;
-  const seats = projects.rows.reduce((s, p) => s + Math.max(0, p.cap - p.members.length), 0);
+  const seats = projects.rows.reduce((s, p) => s + (p.requests_open ? Math.max(0, p.cap - p.members.length) : 0), 0);
   return {
     stats: { students: c.students, teams, colleges: c.colleges, seats },
     projects: projects.rows.map((p) => ({
@@ -157,6 +158,7 @@ export async function loadPublicState(pool: Deps['pool']) {
       blurb: p.blurb,
       fields: p.fields,
       cap: p.cap,
+      requestsOpen: p.requests_open,
       need: p.need,
       members: p.members.map((m) => ({ name: m.name, college: m.college })),
     })),

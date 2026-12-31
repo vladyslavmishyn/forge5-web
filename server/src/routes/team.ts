@@ -90,6 +90,24 @@ export function teamRoutes({ pool, sessions, limiters, stateCache }: Deps): Rout
     res.status(201).json({ id, code: projectCode(id) });
   });
 
+  r.post('/projects/:id/requests/status', async (req, res) => {
+    const user = await sessions.requireUser(req, res);
+    const id = idParam(req.params.id);
+    const { open } = parse(z.object({ open: z.boolean() }).strict(), req.body);
+    await withTx(pool, async c => {
+      requirePhase(await getPhase(c, 'FOR SHARE'), ['reg', 'build'], TEAMS_LOCKED);
+      const changed = await c.query(
+        `UPDATE projects p SET requests_open = $1
+          WHERE p.id = $2 AND p.created_by = $3
+            AND EXISTS (SELECT 1 FROM users WHERE id = $3 AND project_id = p.id AND email_verified_at IS NOT NULL)`,
+        [open, id, user.id],
+      );
+      if (!changed.rowCount) throw forbidden('Only the project creator can change join requests.');
+    });
+    stateCache.invalidate();
+    res.json({ open });
+  });
+
   // Lock the project before counting seats, then the applicant before changing
   // membership or clearing competing requests across projects.
   for (const action of ['join', 'withdraw', 'approve', 'reject'] as const) {
@@ -101,10 +119,11 @@ export function teamRoutes({ pool, sessions, limiters, stateCache }: Deps): Rout
       parse(z.object({}).strict(), req.body);
       const requestId = await withTx(pool, async (c) => {
         requirePhase(await getPhase(c, 'FOR SHARE'), ['reg', 'build'], TEAMS_LOCKED);
-        const project = (await c.query<{ cap: number; created_by: number | null }>(
-          'SELECT cap, created_by FROM projects WHERE id = $1 FOR UPDATE', [id],
+        const project = (await c.query<{ cap: number; requests_open: boolean; created_by: number | null }>(
+          'SELECT cap, requests_open, created_by FROM projects WHERE id = $1 FOR UPDATE', [id],
         )).rows[0];
         if (!project) throw notFound('No such project.');
+        if (action === 'join' && !project.requests_open) throw conflict('This team has closed join requests.');
         if (action === 'withdraw') {
           const removed = await c.query(
             'DELETE FROM join_requests WHERE project_id = $1 AND applicant_id = $2', [id, user.id],
