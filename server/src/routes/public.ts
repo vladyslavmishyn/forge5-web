@@ -98,9 +98,8 @@ export type PublicState = { phase: Phase } & Awaited<ReturnType<typeof loadPubli
  */
 export async function loadPublicState(pool: Deps['pool']) {
   const [counts, projects, equipment] = await Promise.all([
-    pool.query<{ students: number; teams: number; colleges: number }>(
+    pool.query<{ students: number; colleges: number }>(
       `SELECT (SELECT count(*) FROM users WHERE email_verified_at IS NOT NULL) AS students,
-              (SELECT count(*) FROM projects) AS teams,
               (SELECT count(DISTINCT college) FROM users WHERE email_verified_at IS NOT NULL) AS colleges`,
     ),
     pool.query<{
@@ -133,9 +132,12 @@ export async function loadPublicState(pool: Deps['pool']) {
     ),
   ]);
   const c = counts.rows[0]!;
+  // The public roster includes verified members only. Empty and solo projects are ideas,
+  // not formed teams; use the same snapshot for the team counter and open seats.
+  const teams = projects.rows.filter((p) => p.members.length >= TEAM_CAP_MIN).length;
   const seats = projects.rows.reduce((s, p) => s + Math.max(0, p.cap - p.members.length), 0);
   return {
-    stats: { students: c.students, teams: c.teams, colleges: c.colleges, seats },
+    stats: { students: c.students, teams, colleges: c.colleges, seats },
     projects: projects.rows.map((p) => ({
       id: p.id,
       code: projectCode(p.id),

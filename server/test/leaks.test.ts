@@ -76,7 +76,7 @@ describe('GET /api/state never leaks private data', () => {
         assert.deepEqual(Object.keys(s).sort(), ['equipment', 'phase', 'projects', 'stats']);
         assert.equal(s.phase, phase);
         assert.deepEqual(Object.keys(s.stats).sort(), ['colleges', 'seats', 'students', 'teams']);
-        assert.deepEqual(s.stats, { students: 3, teams: 2, colleges: 3, seats: 4 - 2 + (3 - 1) });
+        assert.deepEqual(s.stats, { students: 3, teams: 1, colleges: 3, seats: 4 - 2 + (3 - 1) });
         for (const p of s.projects) {
           assert.deepEqual(Object.keys(p).sort(), ['blurb', 'cap', 'code', 'fields', 'id', 'members', 'need', 'title']);
           for (const m of p.members) assert.deepEqual(Object.keys(m).sort(), ['college', 'name']);
