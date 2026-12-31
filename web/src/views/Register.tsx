@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { normalizeEmail, INSTITUTIONS, SKILLS, type Phase } from '../../../shared/constants';
+import { normalizeEmail, projectCode, INSTITUTIONS, SKILLS, type Phase } from '../../../shared/constants';
 import { api, errMsg, type Me, type Project } from '../api';
 import { Msg } from '../components/Msg';
 import { useFlash } from '../useFlash';
@@ -24,10 +24,13 @@ export interface Participant {
   major: string;
   skills: string[];
   diet: string;
+  teamId: number | null;
+  verified: boolean;
 }
 
 interface AssistedProps {
   participant?: Participant;
+  teams?: { id: number; title: string; size: number; cap: number }[];
   onCancel?: () => void;
   assisted: true;
   phase: Phase;
@@ -38,6 +41,9 @@ export function Register(props: Props | AssistedProps) {
   const { phase, assisted } = props;
   const { on = true, projectPrompt, team, me, goProjects } = assisted ? {} : props;
   const editing = assisted ? props.participant : undefined;
+  const [teamId, setTeamId] = useState(editing?.teamId ?? null);
+  const teams = assisted ? props.teams : undefined;
+  const target = teams?.find(team => team.id === teamId);
   const [msg, flash] = useFlash();
   const [name, setName] = useState(editing?.name ?? '');
   const [email, setEmail] = useState(editing?.email ?? '');
@@ -98,7 +104,10 @@ export function Register(props: Props | AssistedProps) {
         diet: diet.trim(),
       };
       if (props.assisted && editing) {
-        await api(`/admin/participants/${editing.id}`, 'PUT', profile);
+        await api(`/admin/participants/${editing.id}`, 'PUT', {
+          ...profile,
+          assignment: editing.teamId === teamId ? undefined : { from: editing.teamId, to: teamId },
+        });
         await props.onCreated();
         return;
       }
@@ -177,6 +186,25 @@ export function Register(props: Props | AssistedProps) {
 
       {!user && open && (
         <div id="regFormWrap" className="card">
+          {editing && teams && (
+            <div className="field">
+              <label className="lb" htmlFor="f-team">Team</label>
+              <select id="f-team" value={teamId ?? ''} disabled={!editing.verified}
+                onChange={e => setTeamId(e.target.value ? Number(e.target.value) : null)}>
+                <option value="">No team</option>
+                {teams.map(t => (
+                  <option key={t.id} value={t.id} disabled={t.id !== editing.teamId && t.size >= t.cap}>
+                    {projectCode(t.id)} · {t.title} ({t.size}/{t.cap}){t.size >= t.cap ? ' · Full' : ''}
+                  </option>
+                ))}
+              </select>
+              {!editing.verified && <p>Verify this participant before assigning a team.</p>}
+              {target && teamId !== editing.teamId && <p role="status">
+                Saving adds this participant directly and clears pending join requests.
+                {target.size === 0 && ' As the first member, they become the project creator and review join requests.'}
+              </p>}
+            </div>
+          )}
           <div className="grid2">
             <div className="field">
               <label className="lb" htmlFor="f-name">Full name</label>

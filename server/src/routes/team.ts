@@ -1,3 +1,4 @@
+import { checkDeparture } from '../membership.js';
 import { teamEquipment } from '../equipment.js';
 import { Router } from 'express';
 import { z } from 'zod';
@@ -177,17 +178,7 @@ export function teamRoutes({ pool, sessions, limiters, stateCache }: Deps): Rout
         [user.id, id],
       );
       if (u.rowCount !== 1) throw forbidden('You are not on this team.');
-      if (p.rows[0].created_by === user.id &&
-          (await c.query('SELECT 1 FROM users WHERE project_id = $1 LIMIT 1', [id])).rowCount) {
-        throw conflict('The creator must stay until all other members leave.');
-      }
-      const outstanding = await c.query(
-        `SELECT 1 FROM equipment_requests WHERE project_id = $1 AND returned_at IS NULL
-           AND (SELECT count(*) FROM users WHERE project_id = $1 AND email_verified_at IS NOT NULL) < $2
-         LIMIT 1`,
-        [id, TEAM_CAP_MIN],
-      );
-      if (outstanding.rowCount) throw conflict('Return equipment before leaving fewer than two confirmed members.');
+      await checkDeparture(c, id, p.rows[0].created_by === user.id);
       // Delete the project if nobody is left and nothing is checked out (or voted for).
       const del = await c.query(
         `DELETE FROM projects p

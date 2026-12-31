@@ -624,7 +624,7 @@ test('admin edits preserve membership and verification and revoke access only on
   const token = tokenFromLink(app.mails[0]!.link);
   await app.client().get('/api/state');
   assert.equal((await admin.put(path, profile)).status, 200);
-  assert.deepEqual((await admin.get(path)).json, { id: user.id, ...profile });
+  assert.deepEqual((await admin.get(path)).json, { id: user.id, ...profile, teamId: team, verified: true });
   const state = await app.client().get('/api/state');
   assert.equal(state.json.projects[0].members[0].name, profile.name);
   assert.doesNotMatch(state.text, /private diet/);
@@ -642,4 +642,62 @@ test('admin edits preserve membership and verification and revoke access only on
     await setPhase(phase);
     assert.equal((await admin.put(path, profile)).status, 403);
   }
+});
+
+describe('organizer team assignment', () => {
+  const path = (u: Participant) => '/api/admin/participants/' + u.id;
+  const edit = (u: Participant, from: number | null, to: number | null) => ({
+    name: 'Assigned student', email: u.email, college: 'Kenyon College', skills: [], major: 'Physics',
+    diet: '', assignment: { from, to },
+  });
+
+  test('assign, move and remove atomically, including creator and equipment safeguards', async () => {
+    const admin = await app.admin();
+    const a = await seedUser(app);
+    const b = await seedUser(app);
+    const owner = await seedUser(app);
+    const team = await seedProject({ members: [owner.id] });
+    const empty = await seedProject();
+    assert.equal((await a.client.post(`/api/projects/${team}/join`, {})).status, 200);
+    assert.equal((await a.client.put(path(a), edit(a, null, empty))).status, 401);
+    assert.equal((await admin.put(path(a), edit(a, null, empty))).status, 200);
+    const me = (await a.client.get('/api/me')).json.user;
+    assert.equal(me.managedProject.id, empty);
+    assert.deepEqual(me.pendingProjects, []);
+    assert.equal((await admin.put(path(a), edit(a, null, team))).status, 409);
+    assert.equal((await admin.put(path(b), edit(b, null, empty))).status, 200);
+    assert.equal((await admin.put(path(a), edit(a, empty, team))).status, 409);
+    assert.equal((await admin.get(path(a))).json.teamId, empty);
+    const request = await a.client.post('/api/equipment/requests', { items: { led: 1 } });
+    assert.equal(request.status, 201);
+    assert.equal((await admin.put(path(b), edit(b, empty, team))).status, 409);
+    assert.equal((await admin.get(path(b))).json.teamId, empty);
+    await admin.post(`/api/admin/requests/${request.json.id}/return`, {});
+    await setPhase('build');
+    assert.equal((await admin.put(path(b), edit(b, empty, team))).status, 200);
+    assert.equal((await admin.get(path(b))).json.teamId, team);
+    assert.equal((await admin.put(path(a), edit(a, empty, null))).status, 200);
+    assert.equal((await admin.get(path(a))).json.teamId, null);
+    assert.equal(await count('SELECT count(*) n FROM projects WHERE id = $1 AND created_by IS NULL', [empty]), 1);
+    assert.equal((await owner.client.get('/api/me')).json.user.managedProject.id, team);
+  });
+
+  test('requires verification and open phase, serializes assignments competing for the last seat', async () => {
+    const admin = await app.admin();
+    const pending = await seedUser(app, { verified: false });
+    const a = await seedUser(app);
+    const b = await seedUser(app);
+    const team = await seedProject({ cap: 2, members: [(await seedUser(app)).id] });
+    const assign = (u: Participant) => admin.put(path(u), edit(u, null, team));
+    assert.equal((await assign(pending)).status, 409);
+    assert.equal((await admin.put(path(a), edit(a, null, 99999))).status, 404);
+    for (const phase of ['vote', 'result'] as const) {
+      await setPhase(phase);
+      assert.equal((await assign(a)).status, 403);
+    }
+    await setPhase('reg');
+    const results = await Promise.all([assign(a), assign(b)]);
+    assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+    assert.equal(await count('SELECT count(*) n FROM users WHERE project_id = $1', [team]), 2);
+  });
 });

@@ -1,3 +1,4 @@
+import { assignTeam } from '../membership.js';
 import { confirmationContent } from '../confirmation.js';
 import { Router } from 'express';
 import { z } from 'zod';
@@ -97,20 +98,25 @@ export function authRoutes({ pool, sessions, config, mailer, limiters, stateCach
   r.get('/admin/participants/:id', async (req, res) => {
     await sessions.requireAdmin(req, res);
     const result = await pool.query(
-      'SELECT id, name, email, college, major, skills, diet FROM users WHERE id = $1',
+      `SELECT id, name, email, college, major, skills, diet, project_id AS "teamId",
+              email_verified_at IS NOT NULL AS verified FROM users WHERE id = $1`,
       [idParam(req.params.id)],
     );
     if (!result.rows[0]) throw notFound('Participant not found.');
     res.json(result.rows[0]);
   });
 
-  const editSchema = registerSchema.omit({ aiPolicy: true, waiver: true });
+  const teamId = z.number().int().positive().nullable();
+  const editSchema = registerSchema.omit({ aiPolicy: true, waiver: true }).extend({
+    assignment: z.object({ from: teamId, to: teamId }).strict().optional(),
+  });
   r.put('/admin/participants/:id', async (req, res) => {
     await sessions.requireAdmin(req, res);
     const id = idParam(req.params.id);
     const body = parse(editSchema, req.body, REGISTER_MSG);
     await withTx(pool, async c => {
       requirePhase(await getPhase(c, 'FOR SHARE'), ['reg', 'build'], 'Registration is closed.');
+      if (body.assignment) await assignTeam(c, id, body.assignment.from, body.assignment.to);
       const current = await c.query('SELECT email FROM users WHERE id = $1 FOR UPDATE', [id]);
       if (!current.rows[0]) throw notFound('Participant not found.');
       await c.query(

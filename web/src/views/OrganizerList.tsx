@@ -30,7 +30,9 @@ export function OrganizerList({ data, tab, phase, refresh }: { phase: Phase; ref
       setLoading(false);
     }
   }
-  if (editing) return <Register assisted phase={phase} participant={editing} onCancel={() => setEditing(null)}
+  if (editing) return <Register assisted phase={phase} participant={editing}
+    teams={data.teams.map(team => ({ ...team, size: data.people.filter(p => p.teamId === team.id).length }))}
+    onCancel={() => setEditing(null)}
     onCreated={async () => {
       await refresh();
       setEditing(null);
