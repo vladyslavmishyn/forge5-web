@@ -497,17 +497,18 @@ describe('stats', () => {
       assert.equal(state.status, 200, state.text);
       assert.deepEqual(state.json.stats, { students: 3, teams, colleges: 1, seats });
       assert.equal(state.json.projects.length, 2);
-      assert.equal(state.json.projects.find((p: { id: number }) => p.id === soloProject).members.length, 1);
-      assert.equal(state.json.projects.find((p: { id: number }) => p.id === starter).members.length, members);
+      assert.equal(state.json.projects.find((p: { id: number }) => p.id === soloProject).members.length, members);
+      assert.equal(state.json.projects.find((p: { id: number }) => p.id === starter).members.length, 0);
     };
 
-    await assertState(0, 7, 0);
-    assert.equal((await first.client.post(`/api/projects/${starter}/join`, {})).status, 200);
-    await assertState(0, 6, 1);
-    assert.equal((await second.client.post(`/api/projects/${starter}/join`, {})).status, 200);
-    await assertState(1, 5, 2);
-    assert.equal((await second.client.post(`/api/projects/${starter}/leave`, {})).status, 200);
-    await assertState(0, 6, 1);
+    await assertState(0, 7, 1);
+    assert.equal((await first.client.post(`/api/projects/${starter}/join`, {})).status, 409);
+    const approve = await prepareApproval(solo, second, soloProject);
+    await assertState(0, 7, 1);
+    assert.equal((await approve()).status, 200);
+    await assertState(1, 6, 2);
+    assert.equal((await second.client.post(`/api/projects/${soloProject}/leave`, {})).status, 200);
+    await assertState(0, 7, 1);
   });
 });
 
